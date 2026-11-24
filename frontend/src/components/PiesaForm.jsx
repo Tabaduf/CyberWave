@@ -77,7 +77,7 @@ export default function PiesaForm({ onAdd }) {
       setBpm("120");
     } catch (err) {
       // Serverul oprit / eroare: mesajul apare aici, iar textul scris rămâne în câmp
-      setEroare(`[ERR]: COULD NOT SAVE (${err.message}). IS npm run api RUNNING?`);
+      setEroare(`[ERR]: COULD NOT SAVE (${err.message}). IS THE BACKEND RUNNING?`);
     } finally {
       setTrimite(false); // butonul revine, oricum s-ar fi terminat cererea
     }

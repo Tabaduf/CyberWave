@@ -25,7 +25,7 @@ export default function DesprePage() {
           <li>joci Tunnel Runner pe ritmul piesei care cântă.</li>
         </ul>
         <p className="meta-text">
-          STACK: React, Vite, React Router, CSS Modules, json-server (Node.js, Express, MariaDB și
+          STACK: React, Vite, React Router, CSS Modules, API propriu în Node.js cu Express (MariaDB și
           Docker în etapele următoare).
         </p>
       </section>

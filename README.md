@@ -27,12 +27,11 @@ Details per stage: see the ai-log/ folder.
 
 ## How to run
 ```
-cd frontend
-npm install
-npm run api   # json-server on http://localhost:3001 (keep it running)
-npm run dev   # in a second terminal
+cd backend && npm install && npm run dev     # terminal 1, API on port 3001
+cd frontend && npm install && npm run dev    # terminal 2, app on port 5173
 ```
-Then open the address printed in the terminal (http://localhost:5173).
+Then open http://localhost:5173. Settings for the backend are documented in
+`backend/.env.example` (`PORT`, `CORS_ORIGIN`).
 
 ## Stage 8: routing and detail page
 Four pages behind React Router, inside one shared `Layout` (header with `NavLink`s, footer,
@@ -53,6 +52,52 @@ called once in `Layout`, so the music keeps playing while you navigate. Pages re
 component); `index.css` keeps only the color variables, genre palettes and shared classes.
 Fixed values moved to `constants.js`.
 
+## Stage 9: own backend
+json-server is gone. The API is an Express server in `backend/`, with REST routes, server side
+validation and CORS. Data is still kept in memory and resets on restart (the starting data, taken
+from the old `db.json`, lives in `backend/src/date.js`).
+
+```
+backend/
+  .env.example         PORT, CORS_ORIGIN
+  package.json         "type": "module", scripts start / dev
+  src/
+    server.js          starts the server (app.listen)
+    app.js             cors(), express.json(), /health, routes, 404, error handler
+    validation.js      valideazaPiesa, valideazaPlaylist, parseId (field whitelist)
+    date.js            starting data (in memory)
+    routes/
+      colectie.js      the five REST routes, shared by the three resources
+      piese.js         /piese        (resource from tw.json)
+      sugestii.js      /sugestii     (the RANDOM tab)
+      playlisturi.js   /playlisturi
+```
+
+The frontend kept the same addresses, so only `request()` in `api.js` changed: it now reads the
+`{ error: "..." }` message sent by the server (e.g. `/piese/999` shows "Piesa nu există").
+
+Validation for a track: `titlu` required, max 100 characters; `format` one of `flac`, `mp3`,
+`synth`; `gen` one of the 8 genres in `constants.js`; `bpm` whole number 40-220; `durata` whole
+number 1-3600; `redata` / `liked` true or false (default false); `cover` null or a path.
+Missing `format` / `gen` / `bpm` / `durata` get the same defaults as the form. Any other field
+(`id`, `user_id`...) is ignored. PATCH checks only the fields it receives.
+
+### Testing with curl (Git Bash)
+```
+curl -s -w ' -> %{http_code}\n' http://localhost:3001/piese
+curl -s -w ' -> %{http_code}\n' -X POST http://localhost:3001/piese \
+  -H "Content-Type: application/json" \
+  -d '{"titlu":"Din curl","redata":false,"format":"flac","gen":"darksynth","bpm":128}'
+curl -s -w ' -> %{http_code}\n' http://localhost:3001/piese/6
+curl -s -w ' -> %{http_code}\n' -X PATCH http://localhost:3001/piese/6 \
+  -H "Content-Type: application/json" -d '{"redata":true}'
+curl -s -w ' -> %{http_code}\n' -X DELETE http://localhost:3001/piese/6
+curl -s -w ' -> %{http_code}\n' http://localhost:3001/piese/6
+curl -s -w ' -> %{http_code}\n' -X POST http://localhost:3001/piese \
+  -H "Content-Type: application/json" -d '{"titlu":""}'
+```
+Expected codes: 200, 201, 200, 200, 204, 404, 400 (`{"error":"titlu este obligatoriu"}`).
+
 ## Status
 - [x] Stage 1: static mockup
 - [x] Stage 2: data logic in JavaScript
@@ -63,7 +108,8 @@ moved into the main component; the queue is still printed raw.
 - [x] Stage 6: data from an API (json-server), loading and error states
 - [x] Stage 7: form and validation, changes saved on the server
 - [x] Stage 8: routing and detail page
-- [ ] Stage 9: own backend with Express
+- [x] Stage 9: own backend with Express
+- [ ] Stage 10: MariaDB and full CRUD
 
 ## Checklist
 
@@ -90,3 +136,14 @@ moved into the main component; the queue is still printed raw.
 | S8-R6 | data-testid attributes from tables 7.3 and 8.2; detail route /piese/:id | Layout.jsx, PiesaCard.jsx, PiesaDetaliuPage.jsx, NotFoundPage.jsx | querySelector in the console |
 | S8-R7 | README Stage 8 section + AI log | README.md, ai-log/etapa-08.md | read |
 | S8-R8 | commit "Stage 8" pushed | link to the commit | commit history |
+### Stage 9 checklist
+
+| ID | Requirement | Where (permalink) | How to check |
+| :--- | :--- | :--- | :--- |
+| S9-R1 | npm run dev in backend/ starts the API on 3001 | backend/package.json#L7-L10, backend/src/server.js | run it, open /health |
+| S9-R2 | all five routes answer with the right codes | backend/src/routes/colectie.js#L43-L84, backend/src/app.js#L28-L30 | curl commands from README |
+| S9-R3 | invalid data returns 400 with a clear message | backend/src/validation.js#L95-L128, backend/src/routes/colectie.js#L56-L60 | POST with empty title |
+| S9-R4 | React app works with json-server removed | frontend/package.json, frontend/src/api.js#L35-L40 | stop everything but backend |
+| S9-R5 | no CORS errors in the browser console | backend/src/app.js#L17 (cors) | open console |
+| S9-R6 | README Stage 9 section + AI log | README.md, ai-log/etapa-09.md | read |
+| S9-R7 | commit "Stage 9" pushed | link to the commit | commit history |

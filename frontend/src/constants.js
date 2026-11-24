@@ -3,9 +3,12 @@
    Etapa 8: valorile fixe și etichetele lor, într-un singur loc.
    Înainte erau copiate în PiesaForm, PiesaCard și Genuri; acum
    le folosesc și pagina de detaliu, deci stau aici.
+   Etapa 9: valorile (flac/mp3/synth, genurile) trebuie să fie
+   IDENTICE cu cele din backend/src/validation.js, altfel serverul
+   refuză ce trimite formularul.
    ============================================================ */
 
-/* Formatele audio: valoarea din db.json + textul din formular */
+/* Formatele audio: valoarea salvată pe server + textul din formular */
 export const FORMATE = [
   { value: "flac", label: "FLAC (Lossless)" },
   { value: "mp3", label: "MP3 (320kbps)" },

@@ -119,7 +119,7 @@ export default function PiesePage() {
           {error && (
             <div className="error" role="alert" data-testid="error">
               <p>
-                [ERR]: {error}. IS THE API RUNNING? START IT WITH <code>npm run api</code> (PORT 3001), THEN RETRY.
+                [ERR]: {error}. IS THE API RUNNING? START IT WITH <code>npm run dev</code> IN <code>backend/</code> (PORT 3001), THEN RETRY.
               </p>
               <div className="error-actions">
                 <button type="button" className="error-retry" onClick={app.handleReincearca}>

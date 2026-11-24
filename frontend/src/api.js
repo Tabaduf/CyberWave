@@ -1,10 +1,11 @@
 /* ============================================================
    CYBERWAVE // api.js
    Toate cererile HTTP ale aplicației stau AICI; componentele nu
-   apelează niciodată fetch direct. Când în Etapa 9 serverul se
-   schimbă, se modifică doar adresa de mai jos.
+   apelează niciodată fetch direct. În Etapa 9 serverul s-a
+   schimbat (json-server -> API-ul Express din backend/), iar aici
+   s-a modificat doar citirea mesajului de eroare.
 
-   Resursele din db.json (servite de json-server):
+   Resursele API-ului (backend/src/routes):
      /piese        - coada principală (aici adaugă formularul)
      /sugestii     - piesele din panoul RANDOM
      /playlisturi  - playlisturile, cu id-urile pieselor lor
@@ -32,7 +33,10 @@ async function request(path, options = {}) {
     headers: { "Content-Type": "application/json", ...options.headers },
   });
   if (!res.ok) {
-    throw new Error(`Eroare server: ${res.status}`);
+    // Etapa 9: API-ul propriu răspunde cu { error: "..." }.
+    // .catch: dacă răspunsul de eroare nu are corp JSON, rămâne mesajul generic.
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `Eroare server: ${res.status}`);
   }
   return res.status === 204 ? null : res.json();
 }
