@@ -1,15 +1,10 @@
 /* ============================================================
    CYBERWAVE // routes/sugestii.js
-   Etapa 9: rutele /sugestii (piesele din panoul RANDOM).
-   Sunt tot piese, deci se validează la fel ca /piese.
+   Rutele /sugestii (piesele din panoul RANDOM).
+   Etapa 10: sunt rândurile din tabela piese cu sursa = 'random',
+   deci folosesc aceleași rute și aceeași validare ca /piese.
    ============================================================ */
 
-import { creeazaRouter } from "./colectie.js";
-import { valideazaPiesa } from "../validation.js";
-import { SUGESTII } from "../date.js";
+import { creeazaRouterPiese } from "./piese.js";
 
-export default creeazaRouter({
-  dateInitiale: SUGESTII,
-  valideaza: valideazaPiesa,
-  mesaj404: "Sugestia nu există",
-});
+export default creeazaRouterPiese("random", "Sugestia nu există");

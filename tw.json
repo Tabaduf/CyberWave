@@ -2,5 +2,6 @@
   "resource": "piese",
   "title": "titlu",
   "done": "redata",
-  "sample": { "format": "flac", "gen": "darksynth", "bpm": 128 }
+  "sample": { "format": "flac", "gen_id": 2, "bpm": 128 },
+  "categories": "genuri"
 }

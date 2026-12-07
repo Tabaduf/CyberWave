@@ -77,7 +77,7 @@ export default function PiesePage() {
         <div className={styles.left}>
           <section className="panel">
             <h2>&gt;&gt; INPUT_NEW_TRACK</h2>
-            <PiesaForm onAdd={app.handleAdd} />
+            <PiesaForm genuri={app.genuri} onSubmit={app.handleAdd} />
           </section>
 
           {/* {...comenziPlayer} = aceleași props ca bara de jos */}

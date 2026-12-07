@@ -32,6 +32,7 @@ import {
   deleteSugestie,
   createPlaylist,
   updatePlaylist,
+  fetchGenuri,
 } from "../api.js";
 
 /* Cât avansează timpul simulat la fiecare pas (secunde) */
@@ -80,6 +81,8 @@ export default function useCyberwave() {
   // Id-urile pieselor apreciate (completate din câmpul liked, după încărcare)
   const [likedIds, setLikedIds] = useState([]);
   const [playlisturi, setPlaylisturi] = useState([]);
+  // Etapa 10: genurile din baza de date ({ id, nume }), pentru formular
+  const [genuri, setGenuri] = useState([]);
 
   const [mesaj, setMesaj] = useState(null);         // notificarea de jos (toast)
   const [volum, setVolum] = useState(60);           // 0..100, din slider
@@ -95,15 +98,18 @@ export default function useCyberwave() {
 
     async function load() {
       try {
-        const [pieseApi, sugestiiApi, playlisturiApi] = await Promise.all([
+        // Etapa 10: și genurile, în paralel cu celelalte cereri
+        const [pieseApi, sugestiiApi, playlisturiApi, genuriApi] = await Promise.all([
           fetchPiese(),
           fetchSugestii(),
           fetchPlaylisturi(),
+          fetchGenuri(),
         ]);
         if (ignore) return;
         setPiese(pieseApi);
         setSugestii(sugestiiApi);
         setPlaylisturi(playlisturiApi);
+        setGenuri(genuriApi);
         // liked din date -> lista de id-uri apreciate
         setLikedIds([...pieseApi, ...sugestiiApi].filter((p) => p.liked).map((p) => p.id));
         // Prima piesă din coadă ajunge pe disc (dacă există)
@@ -162,6 +168,13 @@ export default function useCyberwave() {
     return resursa === "piese" ? updatePiesa(id, schimbari) : updateSugestie(id, schimbari);
   }
 
+  // Etapa 10: serverul primește genul ca gen_id (cheie străină).
+  // Piesele generate în FOR_YOU au doar numele genului: îl căutăm în tabela genuri.
+  function genIdDin(piesa) {
+    if (piesa.gen_id !== undefined) return piesa.gen_id;
+    return genuri.find((g) => g.nume === piesa.gen)?.id ?? null;
+  }
+
   // Pune în listă obiectul ÎNTORS DE SERVER (nu o copie făcută local)
   function inlocuiestePiesa(resursa, actualizata) {
     const inlocuieste = (prev) => prev.map((p) => (p.id === actualizata.id ? actualizata : p));
@@ -207,40 +220,60 @@ export default function useCyberwave() {
     }
   }
 
-  // Ștergere: DELETE pe server, apoi scoatem piesa și din playlisturile care o conțin
-  // (și ele salvate pe server), din liked și din ordinea de redare.
+  // Etapa 10: modificarea din pagina de detaliu („Update” din CRUD).
+  // PATCH cu câmpurile din formular, apoi piesa întoarsă de server (cu numele
+  // genului adus prin JOIN) înlocuiește copia din listă. Fără try: eroarea
+  // ajunge în formular, care o afișează.
+  async function handleEditeazaPiesa(resursa, id, schimbari) {
+    const actualizata = await salveazaPiesa(resursa, id, schimbari);
+    inlocuiestePiesa(resursa, actualizata);
+    arataMesaj(`SAVED: ${actualizata.titlu}`);
+    stats.logheaza("EDIT", actualizata.titlu);
+    return actualizata;
+  }
+
+  // Ștergere de pe card: erorile apar deasupra listei
   async function handleDelete(id) {
-    const piesa = toatePiesele.find((p) => p.id === id);
-    const resursa = resursaPiesei(id);
     try {
-      if (resursa === "piese") await deletePiesa(id);
-      if (resursa === "sugestii") await deleteSugestie(id);
-
-      // Playlisturile care conțineau piesa: PATCH cu lista fără ea
-      const afectate = playlisturi.filter((pl) => pl.pieseIds.includes(id));
-      const salvate = await Promise.all(
-        afectate.map((pl) => updatePlaylist(pl.id, { pieseIds: pl.pieseIds.filter((x) => x !== id) }))
-      );
-      setPlaylisturi((prev) => prev.map((pl) => salvate.find((s) => s.id === pl.id) ?? pl));
-
-      setPiese((prev) => prev.filter((p) => p.id !== id));
-      setSugestii((prev) => prev.filter((p) => p.id !== id));
-      setPieseGenerate((prev) => prev.filter((p) => p.id !== id));
-      setFeed((prev) => prev.filter((r) => r.id !== id));
-      setLikedIds((prev) => prev.filter((x) => x !== id));
-      setCoadaIds((prev) => prev.filter((x) => x !== id));
-
-      // Dacă ștergem piesa de pe disc, oprim player-ul
-      if (id === curentId) {
-        setCurentId(null);
-        setRuleaza(false);
-        setTimp(0);
-      }
-      arataMesaj(`DELETED ${piesa.titlu}`);
-      stats.logheaza("DELETE", piesa.titlu);
+      await stergePiesa(id);
     } catch (err) {
       eroareSalvare(err);
     }
+  }
+
+  // Ștergere: DELETE pe server, apoi scoatem piesa și din playlisturile care o conțin
+  // (și ele salvate pe server), din liked și din ordinea de redare.
+  // Etapa 10: pagina de detaliu trimite și resursa (știe din adresă unde e piesa)
+  // și primește eroarea, ca s-o afișeze ea.
+  async function stergePiesa(id, resursaCunoscuta = null) {
+    const piesa = toatePiesele.find((p) => p.id === id);
+    const titlu = piesa?.titlu ?? `#${id}`;
+    const resursa = resursaCunoscuta ?? resursaPiesei(id);
+    if (resursa === "piese") await deletePiesa(id);
+    if (resursa === "sugestii") await deleteSugestie(id);
+
+    // Playlisturile care conțineau piesa: PATCH cu lista fără ea
+    const afectate = playlisturi.filter((pl) => pl.pieseIds.includes(id));
+    const salvate = await Promise.all(
+      afectate.map((pl) => updatePlaylist(pl.id, { pieseIds: pl.pieseIds.filter((x) => x !== id) }))
+    );
+    setPlaylisturi((prev) => prev.map((pl) => salvate.find((s) => s.id === pl.id) ?? pl));
+
+    setPiese((prev) => prev.filter((p) => p.id !== id));
+    setSugestii((prev) => prev.filter((p) => p.id !== id));
+    setPieseGenerate((prev) => prev.filter((p) => p.id !== id));
+    setFeed((prev) => prev.filter((r) => r.id !== id));
+    setLikedIds((prev) => prev.filter((x) => x !== id));
+    setCoadaIds((prev) => prev.filter((x) => x !== id));
+
+    // Dacă ștergem piesa de pe disc, oprim player-ul
+    if (id === curentId) {
+      setCurentId(null);
+      setRuleaza(false);
+      setTimp(0);
+    }
+    arataMesaj(`DELETED ${titlu}`);
+    stats.logheaza("DELETE", titlu);
   }
 
   // Piesa s-a terminat: o marcăm PLAYED (și pe server), fără să o comutăm înapoi
@@ -279,7 +312,8 @@ export default function useCyberwave() {
   // peste tot unde apărea: liked, disc, ordinea de redare și playlisturi.
   async function handleAdaugaInCoada(piesa) {
     const idVechi = piesa.id;
-    const date = { ...piesa, liked: likedIds.includes(idVechi) };
+    // Etapa 10: genul se trimite ca gen_id (serverul ignoră câmpul text gen)
+    const date = { ...piesa, gen_id: genIdDin(piesa), liked: likedIds.includes(idVechi) };
     delete date.id; // POST fără id
     try {
       const creata = await createPiesa(date);
@@ -434,7 +468,7 @@ export default function useCyberwave() {
       return false;
     }
     try {
-      const creat = await createPlaylist({ nume, gen: piesa.gen, pieseIds: [piesa.id] });
+      const creat = await createPlaylist({ nume, gen_id: genIdDin(piesa), pieseIds: [piesa.id] });
       setPlaylisturi((prev) => [...prev, creat]);
       arataMesaj(`CREATED ${nume}`);
       stats.logheaza("PLAYLIST", `NEW ${nume}`);
@@ -604,6 +638,7 @@ export default function useCyberwave() {
     piese,
     sugestii,
     playlisturi,
+    genuri,
     pieseGenerate,
     toatePiesele,
     pieseApreciate,
@@ -639,6 +674,8 @@ export default function useCyberwave() {
     setPlaylistTinta,
     handleReincearca,
     handleAdd,
+    handleEditeazaPiesa,
+    stergePiesa,
     handleTab,
     handleTema,
     handleAlegePiesa,

@@ -31,3 +31,16 @@
   border-color: var(--danger);
   box-shadow: 0 0 8px var(--danger);
 }
+
+/* Etapa 10: rândul cu bifa [PLAYED] (doar la editare), pe o singură linie */
+.form .checkbox {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.checkbox input {
+  width: 18px;
+  height: 18px;
+  margin-top: 0;
+  accent-color: var(--accent);
+}

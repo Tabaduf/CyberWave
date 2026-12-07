@@ -9,6 +9,7 @@
      /piese        - coada principală (aici adaugă formularul)
      /sugestii     - piesele din panoul RANDOM
      /playlisturi  - playlisturile, cu id-urile pieselor lor
+     /genuri       - Etapa 10: genurile (a doua tabelă din MariaDB)
 
    Metodele HTTP (Etapa 7):
      GET    /piese      - citirea listei
@@ -17,6 +18,8 @@
      PATCH  /piese/3    - modificarea doar a câmpurilor trimise
      DELETE /piese/3    - ștergerea
    ============================================================ */
+
+import { FARA_GEN } from "./constants.js";
 
 /* Adresa serverului vine din variabila de mediu VITE_API_URL
    (fișierul .env). ?? = "dacă lipsește, folosește valoarea din dreapta". */
@@ -41,37 +44,47 @@ async function request(path, options = {}) {
   return res.status === 204 ? null : res.json();
 }
 
+/* Etapa 10: numele genului vine din baza de date, prin JOIN (câmpul gen).
+   O piesă sau un playlist fără gen (gen_id NULL) are gen = null; îl
+   înlocuim aici, într-un singur loc, cu FARA_GEN, ca toate componentele
+   care afișează genul să primească mereu un text. */
+function cuGen(element) {
+  return { ...element, gen: element.gen ?? FARA_GEN };
+}
+
+const cuGenLista = (lista) => lista.map(cuGen);
+
 /* --- Coada (piese) --- */
 export function fetchPiese() {
-  return request("/piese");
+  return request("/piese").then(cuGenLista);
 }
 
 /* Etapa 8: o singură piesă, pentru pagina de detaliu.
    resursa = "piese" (coada) sau "sugestii" (panoul RANDOM).
    Pentru un id inexistent serverul răspunde 404, iar request aruncă eroarea. */
 export function fetchPiesa(id, resursa = "piese") {
-  return request(`/${resursa}/${id}`);
+  return request(`/${resursa}/${id}`).then(cuGen);
 }
 
 export function createPiesa(piesa) {
-  return request("/piese", { method: "POST", body: JSON.stringify(piesa) });
+  return request("/piese", { method: "POST", body: JSON.stringify(piesa) }).then(cuGen);
 }
 
 export function updatePiesa(id, changes) {
-  return request(`/piese/${id}`, { method: "PATCH", body: JSON.stringify(changes) });
+  return request(`/piese/${id}`, { method: "PATCH", body: JSON.stringify(changes) }).then(cuGen);
 }
 
 export function deletePiesa(id) {
   return request(`/piese/${id}`, { method: "DELETE" });
 }
 
-/* --- Sugestiile (panoul RANDOM): se pot bifa, aprecia și șterge --- */
+/* --- Sugestiile (panoul RANDOM): se pot bifa, aprecia, edita și șterge --- */
 export function fetchSugestii() {
-  return request("/sugestii");
+  return request("/sugestii").then(cuGenLista);
 }
 
 export function updateSugestie(id, changes) {
-  return request(`/sugestii/${id}`, { method: "PATCH", body: JSON.stringify(changes) });
+  return request(`/sugestii/${id}`, { method: "PATCH", body: JSON.stringify(changes) }).then(cuGen);
 }
 
 export function deleteSugestie(id) {
@@ -80,13 +93,18 @@ export function deleteSugestie(id) {
 
 /* --- Playlisturile --- */
 export function fetchPlaylisturi() {
-  return request("/playlisturi");
+  return request("/playlisturi").then(cuGenLista);
 }
 
 export function createPlaylist(playlist) {
-  return request("/playlisturi", { method: "POST", body: JSON.stringify(playlist) });
+  return request("/playlisturi", { method: "POST", body: JSON.stringify(playlist) }).then(cuGen);
 }
 
 export function updatePlaylist(id, changes) {
-  return request(`/playlisturi/${id}`, { method: "PATCH", body: JSON.stringify(changes) });
+  return request(`/playlisturi/${id}`, { method: "PATCH", body: JSON.stringify(changes) }).then(cuGen);
+}
+
+/* --- Etapa 10: genurile, pentru select-ul din formular --- */
+export function fetchGenuri() {
+  return request("/genuri");
 }

@@ -26,12 +26,17 @@ Sample data used across all stages:
 Details per stage: see the ai-log/ folder.
 
 ## How to run
+Needs Docker Desktop (running) and Node.js.
 ```
-cd backend && npm install && npm run dev     # terminal 1, API on port 3001
+cp .env.example .env                         # once; then change the passwords
+docker compose up -d                         # MariaDB in Docker, port 3306
+cd backend && cp .env.example .env           # once; same DB_* values as the root .env
+npm install && npm run dev                   # terminal 1, API on port 3001
 cd frontend && npm install && npm run dev    # terminal 2, app on port 5173
 ```
-Then open http://localhost:5173. Settings for the backend are documented in
-`backend/.env.example` (`PORT`, `CORS_ORIGIN`).
+Then open http://localhost:5173. `docker compose down -v` + `docker compose up -d` resets the
+database to the test data from `database/schema.sql`. If port 3306 is taken by another
+MariaDB / MySQL, set another `DB_PORT` (e.g. 3307) in **both** `.env` files.
 
 ## Stage 8: routing and detail page
 Four pages behind React Router, inside one shared `Layout` (header with `NavLink`s, footer,
@@ -53,6 +58,9 @@ component); `index.css` keeps only the color variables, genre palettes and share
 Fixed values moved to `constants.js`.
 
 ## Stage 9: own backend
+*(Stage 10 replaced the in-memory data: `date.js` and `colectie.js` are gone, see the Stage 10
+section. The links in the Stage 9 checklist point to the files as they were in the "etapa 9" commit.)*
+
 json-server is gone. The API is an Express server in `backend/`, with REST routes, server side
 validation and CORS. Data is still kept in memory and resets on restart (the starting data, taken
 from the old `db.json`, lives in `backend/src/date.js`).
@@ -82,21 +90,79 @@ number 1-3600; `redata` / `liked` true or false (default false); `cover` null or
 Missing `format` / `gen` / `bpm` / `durata` get the same defaults as the form. Any other field
 (`id`, `user_id`...) is ignored. PATCH checks only the fields it receives.
 
+## Stage 10: MariaDB and full CRUD
+MariaDB runs in Docker. Data lives in four tables, with foreign keys, parameterized queries and a
+JOIN that brings the genre name with every track. Editing and deleting are done on the detail page.
+
+```
+docker-compose.yml     mariadb:11.4, volume db_data, schema.sql, healthcheck
+.env.example           DB_ROOT_PASSWORD, DB_NAME, DB_USER, DB_PASSWORD, DB_PORT
+database/schema.sql    tables + test data (runs only on an empty volume)
+backend/
+  .env.example         PORT, CORS_ORIGIN, DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
+  src/
+    db.js              mysql2 connection pool
+    server.js          loads .env (dotenv), checks the DB with SELECT 1, then listens
+    app.js             routes + DB errors turned into 400 (unknown genre, duplicate name)
+    validation.js      field whitelist; gen_id instead of the genre name
+    routes/
+      piese.js         /piese (sursa = 'coada'); SELECT_PIESA with LEFT JOIN genuri
+      sugestii.js      /sugestii (same table, sursa = 'random')
+      playlisturi.js   /playlisturi
+      genuri.js        GET /genuri (categories in tw.json)
+```
+
+**Schema** (`database/schema.sql`):
+
+| Table | Columns | Keys |
+| :--- | :--- | :--- |
+| `users` | id, nume, email (UNIQUE), parola_hash, created_at | demo user 1; login comes in Stage 11 |
+| `genuri` | id, nume (UNIQUE) | the 8 genres from `constants.js` |
+| `piese` | id, user_id, gen_id, sursa ENUM('coada','random'), titlu VARCHAR(100), redata BOOLEAN, format ENUM('flac','mp3','synth'), bpm, durata, liked BOOLEAN, cover, created_at | user_id -> users ON DELETE CASCADE, gen_id -> genuri ON DELETE SET NULL |
+| `playlisturi` | id, user_id, gen_id, nume, piese_ids JSON, created_at | same two foreign keys; UNIQUE (user_id, nume) |
+
+- The queue and the RANDOM tab are the same kind of thing, so they share the `piese` table; the
+  `sursa` column tells them apart, and the API addresses stayed the same.
+- `piese_ids` is a JSON list, not a link table, because a playlist may also hold tracks generated
+  in FOR_YOU, which are not in the database.
+- The API returns both `gen_id` and `gen` (the name, through `LEFT JOIN genuri`), so the colors and
+  filters that use `piesa.gen` did not change. A track without a genre (`gen_id` NULL, test track 6)
+  stays in the list thanks to the LEFT JOIN and is shown as `UNKNOWN`.
+- Every query uses `?` placeholders. In UPDATE, the column names come only from the keys accepted
+  by the validation, never from the request.
+
+**Frontend:** `PiesaForm` is reused for adding and editing (`initial`, `onSubmit`, `submitLabel`,
+`resetDupaSalvare`, `arataStatus`); the genre select (`form-gen_id`) is filled from `GET /genuri`,
+and the `form-redata` checkbox shows only when editing. The detail page has `✎ EDIT`
+(`detail-edit`) and `✖ DELETE` (`detail-delete`, with confirmation, then back to `/`).
+
 ### Testing with curl (Git Bash)
 ```
+curl -s -w ' -> %{http_code}\n' http://localhost:3001/genuri
 curl -s -w ' -> %{http_code}\n' http://localhost:3001/piese
 curl -s -w ' -> %{http_code}\n' -X POST http://localhost:3001/piese \
   -H "Content-Type: application/json" \
-  -d '{"titlu":"Din curl","redata":false,"format":"flac","gen":"darksynth","bpm":128}'
-curl -s -w ' -> %{http_code}\n' http://localhost:3001/piese/6
-curl -s -w ' -> %{http_code}\n' -X PATCH http://localhost:3001/piese/6 \
+  -d '{"titlu":"Din curl","redata":false,"format":"flac","gen_id":2,"bpm":128}'
+curl -s -w ' -> %{http_code}\n' -X PATCH http://localhost:3001/piese/108 \
   -H "Content-Type: application/json" -d '{"redata":true}'
-curl -s -w ' -> %{http_code}\n' -X DELETE http://localhost:3001/piese/6
-curl -s -w ' -> %{http_code}\n' http://localhost:3001/piese/6
+curl -s -w ' -> %{http_code}\n' -X DELETE http://localhost:3001/piese/108
+curl -s -w ' -> %{http_code}\n' http://localhost:3001/piese/108
 curl -s -w ' -> %{http_code}\n' -X POST http://localhost:3001/piese \
   -H "Content-Type: application/json" -d '{"titlu":""}'
+curl -s -w ' -> %{http_code}\n' -X POST http://localhost:3001/piese \
+  -H "Content-Type: application/json" -d '{"titlu":"Lab","gen_id":99}'
+curl -s -w ' -> %{http_code}\n' -X POST http://localhost:3001/piese \
+  -H "Content-Type: application/json" -d "{\"titlu\":\"x'); DROP TABLE piese; --\"}"
+curl -s -w ' -> %{http_code}\n' "http://localhost:3001/piese/1%20OR%201=1"
 ```
-Expected codes: 200, 201, 200, 200, 204, 404, 400 (`{"error":"titlu este obligatoriu"}`).
+Expected codes: 200, 200, 201 (id 108 on a fresh database), 200, 204, 404, 400
+(`titlu este obligatoriu`), 400 (`Genul nu există`), 201 (the title is saved as plain text),
+400 (`Id invalid`).
+
+Check the data straight in the database (the password is the one from `.env`):
+```
+docker compose exec db mariadb -u cyberwave -p cyberwave -t -e "SELECT p.id, p.titlu, p.redata, g.nume AS gen FROM piese p LEFT JOIN genuri g ON g.id = p.gen_id"
+```
 
 ## Status
 - [x] Stage 1: static mockup
@@ -109,7 +175,8 @@ moved into the main component; the queue is still printed raw.
 - [x] Stage 7: form and validation, changes saved on the server
 - [x] Stage 8: routing and detail page
 - [x] Stage 9: own backend with Express
-- [ ] Stage 10: MariaDB and full CRUD
+- [x] Stage 10: MariaDB and full CRUD
+- [ ] Stage 11: authentication with JWT
 
 ## Checklist
 
@@ -147,3 +214,17 @@ moved into the main component; the queue is still printed raw.
 | S9-R5 | no CORS errors in the browser console | backend/src/app.js#L17 (cors) | open console |
 | S9-R6 | README Stage 9 section + AI log | README.md, ai-log/etapa-09.md | read |
 | S9-R7 | commit "Stage 9" pushed | link to the commit | commit history |
+
+### Stage 10 checklist
+
+| ID | Requirement | Where (permalink) | How to check |
+| :--- | :--- | :--- | :--- |
+| S10-R1 | four tables with primary and foreign keys | database/schema.sql#L20-L74 | read |
+| S10-R2 | data survives server and container restart | docker-compose.yml#L19 (volume db_data) | restart, refresh |
+| S10-R3 | list shows the genre name via JOIN | backend/src/routes/piese.js#L29-L34 (SELECT_PIESA), backend/src/routes/genuri.js | open the list |
+| S10-R4 | add, edit, toggle, delete from the UI | frontend/src/pages/PiesaDetaliuPage.jsx#L82-L101, frontend/src/components/PiesaForm.jsx | try each |
+| S10-R5 | no SQL built from client values | backend/src/routes/piese.js, backend/src/routes/playlisturi.js (all queries use ?) | search for ${ in queries |
+| S10-R6 | .env not on GitHub, app user is not root | .gitignore, backend/.gitignore, backend/.env.example | repo file list |
+| S10-R7 | compose up starts the DB, down -v resets it | docker-compose.yml | run both |
+| S10-R8 | README Stage 10 section + AI log | README.md, ai-log/etapa-10.md | read |
+| S10-R9 | commit "Stage 10" pushed | link to the commit | commit history |

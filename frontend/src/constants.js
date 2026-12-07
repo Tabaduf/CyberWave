@@ -6,6 +6,9 @@
    Etapa 9: valorile (flac/mp3/synth, genurile) trebuie să fie
    IDENTICE cu cele din backend/src/validation.js, altfel serverul
    refuză ce trimite formularul.
+   Etapa 10: FORMATE = ENUM-ul format din database/schema.sql, iar
+   GENURI = numele din tabela genuri (formularul ia genurile chiar
+   de la server, prin GET /genuri; aici rămân pentru culori și filtre).
    ============================================================ */
 
 /* Formatele audio: valoarea salvată pe server + textul din formular */
@@ -29,3 +32,7 @@ export const GENURI_EXTRA = ["industrial", "vaporwave", "lo-fi", "drum&bass", "a
 
 /* Toate genurile, în ordinea din formular */
 export const GENURI = [...GENURI_PRINCIPALE, ...GENURI_EXTRA];
+
+/* Etapa 10: genul unei piese fără gen (gen_id NULL în baza de date).
+   api.js îl pune în locul lui null, ca afișarea să nu se strice. */
+export const FARA_GEN = "unknown";

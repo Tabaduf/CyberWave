@@ -1,33 +1,27 @@
 /* ============================================================
    CYBERWAVE // validation.js
-   Etapa 9: validarea pe server. Datele de la client nu sunt
-   niciodată de încredere: cu curl sau Postman oricine poate trimite
-   orice, fără să treacă prin formular.
+   Validarea pe server. Datele de la client nu sunt niciodată de
+   încredere: cu curl sau Postman oricine poate trimite orice, fără
+   să treacă prin formular.
 
    Fiecare funcție întoarce { erori, date }:
    - erori: lista de mesaje (goală = totul e în regulă);
    - date: DOAR câmpurile cunoscute, deja curățate (lista albă).
-     Orice altceva trimite clientul (id, user_id...) este ignorat.
+     Orice altceva trimite clientul (id, user_id, sursa...) este
+     ignorat. Etapa 10: cheile din date sunt și numele coloanelor
+     din UPDATE, deci clientul nu poate alege alte coloane.
 
-   ATENȚIE: valorile fixe trebuie să fie identice cu cele din
-   frontend/src/constants.js, altfel formularul trimite valori pe
-   care serverul le refuză.
+   ATENȚIE: FORMATE trebuie să fie identic cu ENUM-ul din
+   database/schema.sql și cu FORMATE din frontend/src/constants.js.
+   Genurile stau acum în tabela genuri; aici se verifică doar că
+   gen_id are forma unui id, iar existența lui o verifică cheia
+   străină din baza de date (eroarea devine 400 în app.js).
    ============================================================ */
 
-/* Valorile fixe (aceleași ca în constants.js din frontend) */
+/* Valorile fixe (aceleași ca în schema.sql și constants.js) */
 export const FORMATE = ["flac", "mp3", "synth"];
-export const GENURI = [
-  "synthwave",
-  "darksynth",
-  "chiptune",
-  "industrial",
-  "vaporwave",
-  "lo-fi",
-  "drum&bass",
-  "ambient",
-];
 
-/* Limitele (aceleași ca în PiesaForm.jsx) */
+/* Limitele (aceleași ca în PiesaForm.jsx și în schema.sql) */
 const TITLU_MAX = 100;
 const BPM_MIN = 40;
 const BPM_MAX = 220;
@@ -36,7 +30,7 @@ const COVER_MAX = 300;
 const NUME_PLAYLIST_MAX = 40;
 
 /* Valorile implicite pentru o piesă nouă (ca în formular) */
-const IMPLICIT = { format: "flac", gen: "synthwave", bpm: 120, durata: 240 };
+const IMPLICIT = { format: "flac", bpm: 120, durata: 240 };
 
 // true dacă un câmp trebuie verificat: la POST mereu, la PATCH doar dacă a fost trimis
 function deVerificat(body, camp, partial) {
@@ -88,6 +82,17 @@ function verificaBoolean(body, camp, partial, erori, date) {
   }
 }
 
+// gen_id: null sau lipsă înseamnă „fără gen”; altfel un id valid din tabela genuri
+function verificaGenId(body, partial, erori, date) {
+  if (!deVerificat(body, "gen_id", partial)) return;
+  const g = body.gen_id ?? null;
+  if (g !== null && (!Number.isInteger(g) || g <= 0)) {
+    erori.push("gen_id trebuie să fie un id valid sau null");
+  } else {
+    date.gen_id = g;
+  }
+}
+
 /* ------------------------------------------------------------
    Piesa (folosită și pentru /piese, și pentru /sugestii).
    partial = true pentru PATCH: se verifică doar câmpurile trimise.
@@ -102,9 +107,7 @@ export function valideazaPiesa(body, { partial = false } = {}) {
   if (deVerificat(body, "format", partial)) {
     verificaValoareFixa(body, "format", FORMATE, IMPLICIT.format, erori, date);
   }
-  if (deVerificat(body, "gen", partial)) {
-    verificaValoareFixa(body, "gen", GENURI, IMPLICIT.gen, erori, date);
-  }
+  verificaGenId(body, partial, erori, date);
   if (deVerificat(body, "bpm", partial)) {
     verificaIntreg(body, "bpm", BPM_MIN, BPM_MAX, IMPLICIT.bpm, erori, date);
   }
@@ -138,9 +141,7 @@ export function valideazaPlaylist(body, { partial = false } = {}) {
   if (deVerificat(body, "nume", partial)) {
     verificaText(body, "nume", NUME_PLAYLIST_MAX, erori, date);
   }
-  if (deVerificat(body, "gen", partial)) {
-    verificaValoareFixa(body, "gen", GENURI, IMPLICIT.gen, erori, date);
-  }
+  verificaGenId(body, partial, erori, date);
   if (deVerificat(body, "pieseIds", partial)) {
     const ids = body.pieseIds ?? [];
     if (!Array.isArray(ids) || !ids.every((id) => Number.isInteger(id) && id > 0)) {

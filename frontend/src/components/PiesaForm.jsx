@@ -6,32 +6,47 @@
    - formular CONTROLAT: fiecare câmp are value (din state) și onChange;
    - validarea se face înainte de trimitere, iar mesajul apare sub
      câmpuri (nu cu alert);
-   - formularul nu apelează fetch: dă datele mai departe prin onAdd,
+   - formularul nu apelează fetch: dă datele mai departe prin onSubmit,
      iar pagina le trimite la server;
    - butonul se dezactivează cât se trimite (fără dublu click), iar
      câmpurile se golesc DOAR dacă salvarea a reușit.
    Etapa 8: valorile fixe vin din constants.js, clasele din
    PiesaForm.module.css (styles.nume), iar butonul are clasa globală btn.
+   Etapa 10: formularul este REFOLOSIBIL: același component adaugă
+   (pagina cu lista) și modifică (pagina de detaliu). Primește valorile
+   de pornire (initial) și funcția de salvare (onSubmit), deci nu mai
+   știe dacă adaugă sau modifică. Genurile vin de la server (GET /genuri),
+   iar câmpul trimis este gen_id, cheia străină din tabela piese.
    ============================================================ */
 
 import { useState } from "react";
-import { FORMATE, GENURI } from "../constants.js";
+import { FORMATE } from "../constants.js";
 import styles from "./PiesaForm.module.css";
 
-/* Limitele validărilor */
+/* Limitele validărilor (aceleași ca în backend/src/validation.js) */
 const TITLU_MAX = 100;
 const BPM_MIN = 40;
 const BPM_MAX = 220;
 
-/* O piesă nouă are 4 minute; sintetizatorul o cântă în tempo-ul ales */
-const DURATA_IMPLICITA = 240;
+/* Valorile unei piese noi (gen_id null = fără gen) */
+const GOL = { titlu: "", format: "flac", gen_id: null, bpm: 120, redata: false };
 
-export default function PiesaForm({ onAdd }) {
-  // Câte un state pentru fiecare câmp: state-ul e "sursa de adevăr"
-  const [titlu, setTitlu] = useState("");
-  const [format, setFormat] = useState("flac");
-  const [gen, setGen] = useState("synthwave");
-  const [bpm, setBpm] = useState("120"); // text, cum vine din câmp; devine număr la trimitere
+export default function PiesaForm({
+  genuri = [],
+  initial = GOL,
+  onSubmit,
+  submitLabel = "EXECUTE // ADD",
+  resetDupaSalvare = true,
+  arataStatus = false,
+}) {
+  // Câte un state pentru fiecare câmp: state-ul e "sursa de adevăr".
+  // Pornesc de la valorile primite prin initial (goale la adăugare,
+  // ale piesei la editare).
+  const [titlu, setTitlu] = useState(initial.titlu);
+  const [format, setFormat] = useState(initial.format);
+  const [genId, setGenId] = useState(initial.gen_id);
+  const [bpm, setBpm] = useState(String(initial.bpm)); // text, cum vine din câmp; devine număr la trimitere
+  const [redata, setRedata] = useState(initial.redata);
   const [eroare, setEroare] = useState("");
   const [trimite, setTrimite] = useState(false);
 
@@ -61,23 +76,26 @@ export default function PiesaForm({ onAdd }) {
     setEroare(""); // ștergem eroarea rămasă de la o încercare anterioară
     setTrimite(true); // buton dezactivat + text "SAVING..."
     try {
-      // Piesa nouă, FĂRĂ id: id-ul îl atribuie serverul
-      await onAdd({
+      // FĂRĂ id: id-ul îl dă serverul. Durata, liked și coperta nu sunt în
+      // formular: la adăugare serverul pune valorile implicite, la editare rămân.
+      await onSubmit({
         titlu: titlu.trim(),
-        redata: false,
         format,
-        gen,
+        gen_id: genId,
         bpm: Number(bpm),
-        durata: DURATA_IMPLICITA,
-        liked: false,
-        cover: null,
+        redata,
       });
       // Ajungem aici doar dacă salvarea a reușit: abia acum golim formularul
-      setTitlu("");
-      setBpm("120");
+      if (resetDupaSalvare) {
+        setTitlu(GOL.titlu);
+        setFormat(GOL.format);
+        setGenId(GOL.gen_id);
+        setBpm(String(GOL.bpm));
+        setRedata(GOL.redata);
+      }
     } catch (err) {
       // Serverul oprit / eroare: mesajul apare aici, iar textul scris rămâne în câmp
-      setEroare(`[ERR]: COULD NOT SAVE (${err.message}). IS THE BACKEND RUNNING?`);
+      setEroare(`[ERR]: COULD NOT SAVE (${err.message}).`);
     } finally {
       setTrimite(false); // butonul revine, oricum s-ar fi terminat cererea
     }
@@ -114,10 +132,16 @@ export default function PiesaForm({ onAdd }) {
       <div className={styles.row}>
         <label>
           [GENRE]
-          <select value={gen} onChange={(e) => setGen(e.target.value)} data-testid="form-gen">
-            {GENURI.map((g) => (
-              <option key={g} value={g}>
-                {g.toUpperCase()}
+          {/* Valorile din select sunt text: "" devine null (fără gen), restul număr */}
+          <select
+            value={genId ?? ""}
+            onChange={(e) => setGenId(e.target.value === "" ? null : Number(e.target.value))}
+            data-testid="form-gen_id"
+          >
+            <option value="">— NO GENRE —</option>
+            {genuri.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.nume.toUpperCase()}
               </option>
             ))}
           </select>
@@ -137,6 +161,19 @@ export default function PiesaForm({ onAdd }) {
         </label>
       </div>
 
+      {/* Etapa 10: bifa „redată” apare doar la editare */}
+      {arataStatus && (
+        <label className={styles.checkbox}>
+          <input
+            type="checkbox"
+            checked={redata}
+            onChange={(e) => setRedata(e.target.checked)}
+            data-testid="form-redata"
+          />
+          [PLAYED]
+        </label>
+      )}
+
       {/* Mesajul de eroare, lângă formular */}
       {eroare && (
         <p className="error" role="alert" data-testid="form-error">
@@ -145,7 +182,7 @@ export default function PiesaForm({ onAdd }) {
       )}
 
       <button type="submit" className="btn" disabled={trimite} data-testid="form-submit">
-        {trimite ? "SAVING..." : "EXECUTE // ADD"}
+        {trimite ? "SAVING..." : submitLabel}
       </button>
     </form>
   );

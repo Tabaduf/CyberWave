@@ -116,3 +116,26 @@
   .layout { grid-template-columns: 1fr; }
   .disc { max-width: 200px; margin: 0 auto; }
 }
+
+/* Etapa 10: butoanele EDIT / DELETE au aceeași mărime */
+.crud {
+  margin-top: 0;
+  padding: 10px 18px;
+  font-size: 0.8rem;
+}
+
+/* Etapa 10: CANCEL sub formularul de editare (nu trimite nimic) */
+.cancel {
+  margin-top: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: bold;
+  letter-spacing: 1px;
+  cursor: pointer;
+  transition: box-shadow var(--ease);
+}
+.cancel:hover { box-shadow: 0 0 10px var(--accent-hover); }

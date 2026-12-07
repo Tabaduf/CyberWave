@@ -1,0 +1,4 @@
+# Setările locale (parole) nu ajung pe GitHub
+.env
+node_modules
+dist

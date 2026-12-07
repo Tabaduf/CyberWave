@@ -13,10 +13,16 @@
    Arată mai mult decât cardul din listă: coperta mare, artistul și
    titlul separat, durata, dacă e apreciată, în ce playlisturi apare,
    plus butonul care o pune pe disc și linkuri spre piesa vecină.
+
+   Etapa 10: CRUD complet. Pagina are două moduri, alese de state-ul
+   editare: afișare sau formular (același PiesaForm ca la adăugare,
+   pornit cu valorile piesei). Salvarea trimite PATCH, iar ștergerea,
+   după confirmare, trimite DELETE și duce înapoi la listă.
    ============================================================ */
 
 import { useEffect, useState } from "react";
-import { Link, useOutletContext, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useOutletContext, useParams, useSearchParams } from "react-router-dom";
+import PiesaForm from "../components/PiesaForm.jsx";
 import { fetchPiesa } from "../api.js";
 import { ETICHETE_FORMAT } from "../constants.js";
 import { formatTimp } from "../format.js";
@@ -29,10 +35,23 @@ export default function PiesaDetaliuPage() {
 
   // Starea comună (player-ul, playlisturile), trimisă de Layout
   const app = useOutletContext();
+  const navigate = useNavigate();
 
   const [piesa, setPiesa] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [editare, setEditare] = useState(false); // Etapa 10: afișare sau formular
+  const [eroareActiune, setEroareActiune] = useState(null); // ștergerea a eșuat
+  const [sterge, setSterge] = useState(false); // DELETE în curs (buton dezactivat)
+
+  // Altă piesă în adresă (linkurile vecine): se iese din modul de editare.
+  // Se compară cu valoarea de la randarea anterioară, fără efect separat.
+  const [idAfisat, setIdAfisat] = useState(id);
+  if (idAfisat !== id) {
+    setIdAfisat(id);
+    setEditare(false);
+    setEroareActiune(null);
+  }
 
   // Se reîncarcă dacă se schimbă id-ul (sau resursa) din adresă
   useEffect(() => {
@@ -56,6 +75,29 @@ export default function PiesaDetaliuPage() {
       ignore = true;
     };
   }, [id, sursa]);
+
+  // „Update” din CRUD: PATCH prin starea comună (lista și player-ul se
+  // actualizează și ele), apoi piesa întoarsă de server apare pe pagină.
+  // Eroarea nu e prinsă aici: ajunge în formular, care o afișează.
+  async function handleSave(modificari) {
+    const actualizata = await app.handleEditeazaPiesa(sursa, piesa.id, modificari);
+    setPiesa(actualizata);
+    setEditare(false);
+  }
+
+  // „Delete” din CRUD: după confirmare, DELETE, apoi înapoi la listă,
+  // pentru că pagina piesei tocmai a dispărut
+  async function handleDelete() {
+    if (!window.confirm(`Ștergi „${piesa.titlu}”?`)) return;
+    setSterge(true);
+    try {
+      await app.stergePiesa(piesa.id, sursa);
+      navigate("/");
+    } catch (err) {
+      setEroareActiune(err.message);
+      setSterge(false);
+    }
+  }
 
   if (loading) {
     return (
@@ -121,6 +163,25 @@ export default function PiesaDetaliuPage() {
             </div>
           </div>
 
+          {editare ? (
+            /* Etapa 10: modul de editare, cu formularul de la adăugare */
+            <div className={styles.info}>
+              <p className={styles.cmd}>$ nano /{sursa}/{piesa.id}</p>
+              <h2>&gt;&gt; EDIT_TRACK</h2>
+              <PiesaForm
+                key={piesa.id}
+                genuri={app.genuri}
+                initial={piesa}
+                onSubmit={handleSave}
+                submitLabel="EXECUTE // SAVE"
+                resetDupaSalvare={false}
+                arataStatus
+              />
+              <button type="button" className={styles.cancel} onClick={() => setEditare(false)}>
+                ✕ CANCEL
+              </button>
+            </div>
+          ) : (
           <div className={styles.info}>
             <p className={styles.cmd}>$ cat /{sursa}/{piesa.id}</p>
             <h2 className={piesa.redata ? styles.done : undefined} data-testid="detail-title">
@@ -143,7 +204,7 @@ export default function PiesaDetaliuPage() {
               </dd>
               <dt>GENRE</dt>
               <dd>
-                <span className="gen-tag">{piesa.gen.toUpperCase()}</span>
+                <span className="gen-tag" data-gen={piesa.gen}>{piesa.gen.toUpperCase()}</span>
               </dd>
               <dt>TEMPO</dt>
               <dd>{piesa.bpm} BPM</dd>
@@ -167,7 +228,20 @@ export default function PiesaDetaliuPage() {
               <dd>/{sursa}</dd>
               <dt>ID</dt>
               <dd>{piesa.id}</dd>
+              {/* Etapa 10: data adăugării, din baza de date */}
+              {piesa.created_at && (
+                <>
+                  <dt>ADDED</dt>
+                  <dd>{new Date(piesa.created_at).toLocaleString("ro-RO")}</dd>
+                </>
+              )}
             </dl>
+
+            {eroareActiune && (
+              <p className="error" role="alert" data-testid="error">
+                [ERR]: {eroareActiune}
+              </p>
+            )}
 
             <div className={styles.actions}>
               {/* Pune piesa pe disc; lista ei devine ordinea pentru ⏮ / ⏭ */}
@@ -190,7 +264,29 @@ export default function PiesaDetaliuPage() {
               </button>
               {peDisc && <span className="on-deck-tag">◉ ON_DECK</span>}
             </div>
+
+            {/* Etapa 10: modificare și ștergere (CRUD complet) */}
+            <div className={styles.actions}>
+              <button
+                type="button"
+                className={`btn ${styles.crud}`}
+                onClick={() => setEditare(true)}
+                data-testid="detail-edit"
+              >
+                ✎ EDIT
+              </button>
+              <button
+                type="button"
+                className={`btn-danger ${styles.crud}`}
+                onClick={handleDelete}
+                disabled={sterge}
+                data-testid="detail-delete"
+              >
+                {sterge ? "DELETING..." : "✖ DELETE"}
+              </button>
+            </div>
           </div>
+          )}
         </div>
 
         {/* Piesa vecină din aceeași listă: se schimbă doar id-ul din adresă,
