@@ -159,3 +159,54 @@ export function parseId(value) {
   const id = Number(value);
   return Number.isInteger(id) && id > 0 ? id : null;
 }
+
+/* ------------------------------------------------------------
+   Etapa 11: datele de cont (POST /auth/register și /auth/login).
+   Parola NU se curăță cu trim: spațiile fac parte din ea.
+   72 de caractere: bcrypt folosește doar primii 72 de octeți.
+   ------------------------------------------------------------ */
+const NUME_MAX = 100;
+const EMAIL_MAX = 255;
+const PAROLA_MIN = 6;
+const PAROLA_MAX = 72;
+// ceva@ceva.ceva, fără spații (verificare de formă, nu de existență)
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function verificaEmail(body, erori, date) {
+  const v = body.email;
+  if (typeof v !== "string" || v.trim() === "") {
+    erori.push("email este obligatoriu");
+  } else if (v.trim().length > EMAIL_MAX || !EMAIL_RE.test(v.trim())) {
+    erori.push("email nu are un format valid");
+  } else {
+    date.email = v.trim().toLowerCase(); // Ana@X.ro și ana@x.ro sunt același cont
+  }
+}
+
+export function valideazaRegister(body) {
+  const erori = [];
+  const date = {};
+  verificaText(body, "nume", NUME_MAX, erori, date);
+  verificaEmail(body, erori, date);
+  const p = body.parola;
+  if (typeof p !== "string" || p.length < PAROLA_MIN) {
+    erori.push(`parola are minimum ${PAROLA_MIN} caractere`);
+  } else if (Buffer.byteLength(p, "utf8") > PAROLA_MAX) {
+    erori.push(`parola are maximum ${PAROLA_MAX} de caractere`);
+  } else {
+    date.parola = p;
+  }
+  return { erori, date };
+}
+
+export function valideazaLogin(body) {
+  const erori = [];
+  const date = {};
+  verificaEmail(body, erori, date);
+  if (typeof body.parola !== "string" || body.parola === "") {
+    erori.push("parola este obligatorie");
+  } else {
+    date.parola = body.parola;
+  }
+  return { erori, date };
+}

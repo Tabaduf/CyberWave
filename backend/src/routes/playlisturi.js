@@ -10,7 +10,6 @@
 import { Router } from "express";
 import { pool } from "../db.js";
 import { parseId, valideazaPlaylist } from "../validation.js";
-import { DEMO_USER_ID } from "./piese.js";
 
 const router = Router();
 
@@ -52,7 +51,7 @@ async function loadPlaylist(req, res) {
     res.status(400).json({ error: "Id invalid" });
     return null;
   }
-  const playlist = await getPlaylist(id, DEMO_USER_ID);
+  const playlist = await getPlaylist(id, req.user.id);
   if (!playlist) {
     res.status(404).json({ error: "Playlistul nu există" });
     return null;
@@ -63,7 +62,7 @@ async function loadPlaylist(req, res) {
 // GET /playlisturi
 router.get("/", async (req, res) => {
   const [rows] = await pool.query(`${SELECT_PLAYLIST} WHERE pl.user_id = ? ORDER BY pl.id`, [
-    DEMO_USER_ID,
+    req.user.id,
   ]);
   res.json(rows.map(mapPlaylist));
 });
@@ -83,9 +82,9 @@ router.post("/", async (req, res) => {
   const c = coloaneDin(date);
   const [result] = await pool.query(
     "INSERT INTO playlisturi (user_id, nume, gen_id, piese_ids) VALUES (?, ?, ?, ?)",
-    [DEMO_USER_ID, c.nume, c.gen_id, c.piese_ids]
+    [req.user.id, c.nume, c.gen_id, c.piese_ids]
   );
-  res.status(201).json(await getPlaylist(result.insertId, DEMO_USER_ID));
+  res.status(201).json(await getPlaylist(result.insertId, req.user.id));
 });
 
 // PATCH /playlisturi/:id (modificare parțială)
@@ -106,9 +105,9 @@ router.patch("/:id", async (req, res) => {
   await pool.query(`UPDATE playlisturi SET ${set} WHERE id = ? AND user_id = ?`, [
     ...coloane.map((col) => c[col]),
     playlist.id,
-    DEMO_USER_ID,
+    req.user.id,
   ]);
-  res.json(await getPlaylist(playlist.id, DEMO_USER_ID));
+  res.json(await getPlaylist(playlist.id, req.user.id));
 });
 
 // DELETE /playlisturi/:id
@@ -117,7 +116,7 @@ router.delete("/:id", async (req, res) => {
   if (!playlist) return;
   await pool.query("DELETE FROM playlisturi WHERE id = ? AND user_id = ?", [
     playlist.id,
-    DEMO_USER_ID,
+    req.user.id,
   ]);
   res.status(204).end();
 });

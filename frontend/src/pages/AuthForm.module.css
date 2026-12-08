@@ -1,0 +1,127 @@
+/* Etapa 11: formularele de cont (LoginPage, RegisterPage, ContPage),
+   în stilul terminalului din restul aplicației */
+
+.wrap {
+  max-width: 460px;
+  margin: 24px auto;
+}
+
+.cmd {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 12px;
+}
+.form label {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.85rem;
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+.form input {
+  margin-top: 5px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: inherit;
+  transition: border-color var(--ease), box-shadow var(--ease);
+}
+.form input:focus { outline: none; box-shadow: 0 0 8px var(--border); }
+.form input[aria-invalid="true"] {
+  border-color: var(--danger);
+  box-shadow: 0 0 8px var(--danger);
+}
+
+/* Codul 2FA: cifre mari, spațiate */
+.cod {
+  font-size: 1.4rem;
+  letter-spacing: 8px;
+  text-align: center;
+}
+
+.separator {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 12px;
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+.separator::before,
+.separator::after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--muted);
+}
+
+/* Butonul secundar (vizitator, anulare) */
+.secundar {
+  width: 100%;
+  padding: 10px;
+  border: 1px dashed var(--border);
+  color: var(--text);
+  font-weight: bold;
+  letter-spacing: 1px;
+  transition: background var(--ease), box-shadow var(--ease);
+}
+.secundar:hover {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+  box-shadow: 0 0 10px var(--border);
+}
+
+.nota {
+  margin-top: 14px;
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+
+/* --- Pagina de cont --- */
+.fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 12px 0;
+}
+.fields dt { font-weight: bold; opacity: 0.75; }
+.fields dd { margin: 0; overflow-wrap: anywhere; }
+
+.qr {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+  margin: 12px auto;
+  background: #fff;
+  padding: 6px;
+  image-rendering: pixelated;
+}
+.secret {
+  display: block;
+  padding: 8px;
+  border: 1px dashed var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.jurnal {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+.jurnal th,
+.jurnal td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--muted);
+  text-align: left;
+}
+.ok { color: var(--text); }
+.esec { color: var(--danger); font-weight: bold; }

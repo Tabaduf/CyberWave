@@ -10,6 +10,7 @@
      /sugestii     - piesele din panoul RANDOM
      /playlisturi  - playlisturile, cu id-urile pieselor lor
      /genuri       - Etapa 10: genurile (a doua tabelă din MariaDB)
+     /auth         - Etapa 11: register, login (+2FA), vizitator, logout, me
 
    Metodele HTTP (Etapa 7):
      GET    /piese      - citirea listei
@@ -25,21 +26,38 @@ import { FARA_GEN } from "./constants.js";
    (fișierul .env). ?? = "dacă lipsește, folosește valoarea din dreapta". */
 export const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
 
+/* Etapa 11: cine trebuie anunțat când serverul răspunde 401 (sesiunea a
+   expirat sau tokenul nu mai e valid). AuthContext își înregistrează aici
+   funcția de delogare, deci orice cerere respinsă scoate utilizatorul din cont. */
+let laNeautorizat = null;
+export function setUnauthorizedHandler(fn) {
+  laNeautorizat = fn;
+}
+
 /* Funcția comună: singurul loc cu fetch.
    - ...options copiază ce primește (metoda, corpul cererii);
    - antetul spune serverului că trimitem JSON;
+   - Etapa 11: credentials: "include" trimite cookie-ul httpOnly cu tokenul
+     JWT. Tokenul NU stă în localStorage și JavaScript-ul nu îl vede deloc:
+     browserul îl pune singur în cereri;
    - fetch NU aruncă eroare la 404 sau 500, deci verificăm noi res.ok;
    - 204 No Content nu are corp: res.json() ar da "Unexpected end of JSON input". */
 async function request(path, options = {}) {
   const res = await fetch(`${API_URL}${path}`, {
     ...options,
+    credentials: "include",
     headers: { "Content-Type": "application/json", ...options.headers },
   });
   if (!res.ok) {
     // Etapa 9: API-ul propriu răspunde cu { error: "..." }.
     // .catch: dacă răspunsul de eroare nu are corp JSON, rămâne mesajul generic.
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `Eroare server: ${res.status}`);
+    // Etapa 11: 401 pe o resursă = sesiune expirată -> delogare automată.
+    // Rutele /auth/ (parolă greșită, /auth/me fără sesiune) își tratează singure eroarea.
+    if (res.status === 401 && !path.startsWith("/auth/") && laNeautorizat) laNeautorizat();
+    const err = new Error(body.error || `Eroare server: ${res.status}`);
+    err.status = res.status;
+    throw err;
   }
   return res.status === 204 ? null : res.json();
 }
@@ -107,4 +125,55 @@ export function updatePlaylist(id, changes) {
 /* --- Etapa 10: genurile, pentru select-ul din formular --- */
 export function fetchGenuri() {
   return request("/genuri");
+}
+
+/* ------------------------------------------------------------
+   Etapa 11: conturile. Serverul pune tokenul în cookie-ul httpOnly;
+   aici păstrăm doar datele publice ale utilizatorului (user).
+   ------------------------------------------------------------ */
+const post = (path, body) =>
+  request(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+
+// { token, user } sau, dacă are 2FA, { doiFactori: true, tokenTemporar }
+export function login(email, parola) {
+  return post("/auth/login", { email, parola });
+}
+
+export function login2fa(tokenTemporar, cod) {
+  return post("/auth/login/2fa", { tokenTemporar, cod });
+}
+
+export function register(nume, email, parola) {
+  return post("/auth/register", { nume, email, parola });
+}
+
+// Previzualizare fără cont (rolul vizitator: doar citire)
+export function loginVizitator() {
+  return post("/auth/vizitator");
+}
+
+export function logout() {
+  return post("/auth/logout");
+}
+
+// Utilizatorul sesiunii curente; 401 dacă nu există sesiune
+export function fetchMe() {
+  return request("/auth/me");
+}
+
+export function fetchAutentificari() {
+  return request("/auth/autentificari");
+}
+
+// 2FA: { secret, otpauth, qr } -> QR-ul se scanează cu Google / Microsoft Authenticator
+export function setup2fa() {
+  return post("/auth/2fa/setup");
+}
+
+export function activeaza2fa(cod) {
+  return post("/auth/2fa/activeaza", { cod });
+}
+
+export function dezactiveaza2fa(cod) {
+  return post("/auth/2fa/dezactiveaza", { cod });
 }

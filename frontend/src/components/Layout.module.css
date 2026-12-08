@@ -156,3 +156,32 @@
 @media (prefers-reduced-motion: reduce) {
   .spider { animation: none; }
 }
+
+/* Etapa 11: utilizatorul autentificat și butonul de ieșire, în navigație */
+.user {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border: 1px dashed var(--border);
+  font-size: 0.8rem;
+  font-weight: bold;
+  letter-spacing: 1px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.logout {
+  padding: 5px 12px;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: 0.8rem;
+  font-weight: bold;
+  letter-spacing: 1px;
+  transition: background var(--ease), color var(--ease), box-shadow var(--ease);
+}
+.logout:hover {
+  background: var(--danger);
+  color: var(--bg);
+  box-shadow: 0 0 10px var(--danger);
+}

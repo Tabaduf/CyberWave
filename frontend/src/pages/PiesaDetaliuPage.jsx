@@ -265,7 +265,9 @@ export default function PiesaDetaliuPage() {
               {peDisc && <span className="on-deck-tag">◉ ON_DECK</span>}
             </div>
 
-            {/* Etapa 10: modificare și ștergere (CRUD complet) */}
+            {/* Etapa 10: modificare și ștergere (CRUD complet).
+                Etapa 11: nu și pentru vizitator (doar citire). */}
+            {!app.doarCitire && (
             <div className={styles.actions}>
               <button
                 type="button"
@@ -285,6 +287,7 @@ export default function PiesaDetaliuPage() {
                 {sterge ? "DELETING..." : "✖ DELETE"}
               </button>
             </div>
+            )}
           </div>
           )}
         </div>

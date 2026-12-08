@@ -12,7 +12,7 @@
      - clasele vin din PiesePage.module.css.
    ============================================================ */
 
-import { useOutletContext } from "react-router-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import PiesaList from "../components/PiesaList.jsx";
 import PiesaForm from "../components/PiesaForm.jsx";
 import Player from "../components/Player.jsx";
@@ -75,10 +75,23 @@ export default function PiesePage() {
       <div className={styles.grid}>
         {/* Stânga: formularul (Etapa 7), apoi discul și comenzile */}
         <div className={styles.left}>
-          <section className="panel">
-            <h2>&gt;&gt; INPUT_NEW_TRACK</h2>
-            <PiesaForm genuri={app.genuri} onSubmit={app.handleAdd} />
-          </section>
+          {/* Etapa 11: vizitatorul nu poate adăuga; vede de ce și unde își face cont */}
+          {app.doarCitire ? (
+            <section className="panel" data-testid="preview-banner">
+              <h2>&gt;&gt; PREVIEW_MODE</h2>
+              <p className="info">
+                [SYS]: EȘTI VIZITATOR: POȚI ASCULTA ȘI RĂSFOI CATALOGUL DEMO, DAR NIMIC NU SE SALVEAZĂ.
+              </p>
+              <p>
+                <Link to="/register">＋ CREEAZĂ UN CONT</Link> SAU <Link to="/login">▷ AUTENTIFICĂ-TE</Link>
+              </p>
+            </section>
+          ) : (
+            <section className="panel">
+              <h2>&gt;&gt; INPUT_NEW_TRACK</h2>
+              <PiesaForm genuri={app.genuri} onSubmit={app.handleAdd} />
+            </section>
+          )}
 
           {/* {...comenziPlayer} = aceleași props ca bara de jos */}
           <Player

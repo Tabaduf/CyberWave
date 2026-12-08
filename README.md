@@ -34,6 +34,10 @@ cd backend && cp .env.example .env           # once; same DB_* values as the roo
 npm install && npm run dev                   # terminal 1, API on port 3001
 cd frontend && npm install && npm run dev    # terminal 2, app on port 5173
 ```
+Since Stage 11, `backend/.env` also needs `JWT_SECRET` (at least 32 characters, the server refuses
+to start otherwise) and `JWT_EXPIRES_IN=2h`; see `backend/.env.example`. Demo accounts (password
+`parola123`): `ana@cyberwave.local` and `bogdan@cyberwave.local`; or press "continue as visitor".
+
 Then open http://localhost:5173. `docker compose down -v` + `docker compose up -d` resets the
 database to the test data from `database/schema.sql`. If port 3306 is taken by another
 MariaDB / MySQL, set another `DB_PORT` (e.g. 3307) in **both** `.env` files.
@@ -137,6 +141,10 @@ and the `form-redata` checkbox shows only when editing. The detail page has `✎
 (`detail-edit`) and `✖ DELETE` (`detail-delete`, with confirmation, then back to `/`).
 
 ### Testing with curl (Git Bash)
+Since Stage 11 every one of these routes needs a token: first run the `TOKEN=...` line from the
+Stage 11 section, then add `-H "Authorization: Bearer $TOKEN"` to each command (the ids are
+Ana's; on a fresh database the next new id is 314, not 108, or higher if you registered an
+account first, because a new account gets 3 RANDOM suggestions).
 ```
 curl -s -w ' -> %{http_code}\n' http://localhost:3001/genuri
 curl -s -w ' -> %{http_code}\n' http://localhost:3001/piese
@@ -164,6 +172,105 @@ Check the data straight in the database (the password is the one from `.env`):
 docker compose exec db mariadb -u cyberwave -p cyberwave -t -e "SELECT p.id, p.titlu, p.redata, g.nume AS gen FROM piese p LEFT JOIN genuri g ON g.id = p.gen_id"
 ```
 
+## Stage 11: authentication with JWT
+Every user has their own tracks, RANDOM tab and playlists. Passwords are hashed with bcrypt, the
+session is a signed JWT, and **every** data route is protected by a middleware. On top of the
+guide: a visitor role (read-only preview), optional two-factor login (TOTP, QR code for Google /
+Microsoft Authenticator) and a log of login attempts.
+
+```
+database/schema.sql          6 tables: roluri, users, genuri, piese, playlisturi, autentificari
+backend/
+  .env.example               + JWT_SECRET (min. 32 chars), JWT_EXPIRES_IN=2h
+  src/
+    server.js                refuses to start without JWT_SECRET (>= 32 chars)
+    app.js                   cors credentials; /auth public; requireAuth on all data routes
+    middleware/auth.js       requireAuth, blocheazaVizitator, signing / verifying the JWT, cookie
+    routes/auth.js           register, login, login/2fa, vizitator, logout, me, 2FA, login log
+    totp.js                  TOTP codes (RFC 6238) with node:crypto
+    routes/piese.js ...      every query has user_id = req.user.id (DEMO_USER_ID removed)
+frontend/src/
+  auth/AuthContext.jsx       the session: user, login, register, logout, 401 -> logged out
+  auth/ProtectedRoute.jsx    private routes; without a session -> /login
+  pages/LoginPage.jsx        email + password, 2FA code step, "continue as visitor"
+  pages/RegisterPage.jsx     new account (name, email, password + confirmation)
+  pages/ContPage.jsx         /cont: account data, enable / disable 2FA (QR), last logins
+  pages/AuthForm.module.css  styles for the three pages
+```
+
+**API**
+
+| Route | Access | Answer |
+| :--- | :--- | :--- |
+| `POST /auth/register` `{nume, email, parola}` | public | 201 `{token, user}`; 400 invalid data; 409 email already used |
+| `POST /auth/login` `{email, parola}` | public | 200 `{token, user}`; 401 "Email sau parolă greșită" (same text for unknown email and wrong password); 429 after 10 wrong tries in 15 min |
+| `POST /auth/login/2fa` `{tokenTemporar, cod}` | public | only for accounts with 2FA on: 200 `{token, user}` / 401 |
+| `POST /auth/vizitator` | public | 200 `{token, user}` with role `vizitator` |
+| `POST /auth/logout` | public | 204, deletes the cookie |
+| `GET /auth/me` | token | 200 `{id, nume, email, rol, totp_activ}` / 401 |
+| `GET /auth/autentificari` | token | the last 10 logins of my account |
+| `POST /auth/2fa/setup`, `/activeaza`, `/dezactiveaza` | token, role utilizator | QR + secret; enable / disable with a valid code |
+| `/piese`, `/sugestii`, `/playlisturi`, `/genuri` | token | 401 without / with a bad token; visitor: GET only, 403 on writes |
+
+**How it works**
+- **Passwords:** `bcrypt.hash(parola, 10)` -> hashes that start with `$2b$10$`; the plain password is
+  never stored or sent back. bcrypt is slow on purpose and salts every hash; SHA-256 / MD5 are not
+  used because they are fast, so a stolen hash could be brute-forced quickly. Unknown emails still
+  run one `bcrypt.compare` (against a dummy hash), so the response time does not reveal which
+  emails exist.
+- **Digital signature (JWT):** the token is signed with HMAC-SHA256 (`HS256`) and `JWT_SECRET`, which
+  only the server knows. The payload (`sub` = user id, `rol`, `exp`) can be read, but changing it
+  breaks the signature, so `jwt.verify` rejects it (tested: a changed `sub` and `alg: none` both
+  give 401). The algorithm is pinned to HS256.
+- **Not in localStorage:** the server puts the token in an `httpOnly`, `SameSite=Lax` cookie
+  (`cw_token`). Page JavaScript cannot read it, so an XSS script cannot steal it; the browser sends
+  it by itself (`credentials: "include"` in `api.js`, `credentials: true` in CORS). The React app
+  keeps only the public `user` object. For curl and tests the same token also works as
+  `Authorization: Bearer <token>` (that is why it is also in the JSON answer).
+- **Every route protected:** `requireAuth` reads the token (header or cookie), verifies it and sets
+  `req.user`. The routes only use `req.user.id`, never an id sent by the client, so another user's
+  track returns 404 on GET, PATCH and DELETE, the same as one that does not exist.
+- **User vs visitor:** the `roluri` table has `utilizator` and `vizitator`. "Continue as visitor"
+  opens a session on a shared demo account; `blocheazaVizitator` answers 403 to any POST / PATCH /
+  DELETE, and the UI hides the form and edit / delete buttons and shows "PREVIEW MODE".
+- **2FA (optional):** on `/cont` the server makes a random secret and a QR code
+  (`otpauth://totp/...`). After scanning it with Google or Microsoft Authenticator, the first
+  correct 6-digit code turns 2FA on. From then on the password alone gives only a 5-minute
+  temporary token, which opens no route except `/auth/login/2fa`.
+- **Session in the browser:** on load, `AuthContext` asks `GET /auth/me`, so a page reload keeps you
+  logged in while the cookie is valid. Any 401 from the API (expired token) logs you out and sends
+  you to `/login`; after logging in you go back to the page you wanted. `Layout` has
+  `key={user.id}`, so when someone else logs in nothing from the previous account stays on screen.
+- **Separate data:** Ana has the tracks from the earlier stages, Bogdan has his own (ids 201-213),
+  and a new account starts with an empty queue and 3 RANDOM suggestions copied from the demo catalog.
+
+### Testing with curl (Git Bash)
+```
+B=http://localhost:3001
+curl -s -w ' -> %{http_code}\n' $B/piese
+curl -s -w ' -> %{http_code}\n' $B/piese -H "Authorization: Bearer abc.def.ghi"
+curl -s -w ' -> %{http_code}\n' -X POST $B/auth/register -H "Content-Type: application/json" \
+  -d '{"nume":"Test","email":"test@x.ro","parola":"parola123"}'
+curl -s -w ' -> %{http_code}\n' -X POST $B/auth/register -H "Content-Type: application/json" \
+  -d '{"nume":"Test","email":"test@x.ro","parola":"parola123"}'
+curl -s -w ' -> %{http_code}\n' -X POST $B/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"ana@cyberwave.local","parola":"gresita"}'
+curl -s -w ' -> %{http_code}\n' -X POST $B/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"nimeni@x.ro","parola":"parola123"}'
+TOKEN=$(curl -s -X POST $B/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"ana@cyberwave.local","parola":"parola123"}' | sed 's/.*"token":"\([^"]*\)".*/\1/')
+curl -s -w ' -> %{http_code}\n' $B/auth/me -H "Authorization: Bearer $TOKEN"
+curl -s -w ' -> %{http_code}\n' $B/piese/201 -H "Authorization: Bearer $TOKEN"
+curl -s -w ' -> %{http_code}\n' -X PATCH $B/piese/201 -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" -d '{"titlu":"HACK"}'
+curl -s -w ' -> %{http_code}\n' -X DELETE $B/piese/201 -H "Authorization: Bearer $TOKEN"
+```
+Expected: 401, 401, 201, 409, 401, 401 (the same message twice), 200 (Ana, without the hash),
+then 404, 404, 404 (track 201 is Bogdan's). Passwords in the database:
+```
+docker compose exec db mariadb -u cyberwave -p cyberwave -t -e "SELECT id, email, LEFT(parola_hash, 7) AS hash FROM users"
+```
+
 ## Status
 - [x] Stage 1: static mockup
 - [x] Stage 2: data logic in JavaScript
@@ -176,7 +283,8 @@ moved into the main component; the queue is still printed raw.
 - [x] Stage 8: routing and detail page
 - [x] Stage 9: own backend with Express
 - [x] Stage 10: MariaDB and full CRUD
-- [ ] Stage 11: authentication with JWT
+- [x] Stage 11: authentication with JWT
+- [ ] Stage 12: Docker Compose
 
 ## Checklist
 
@@ -228,3 +336,17 @@ moved into the main component; the queue is still printed raw.
 | S10-R7 | compose up starts the DB, down -v resets it | docker-compose.yml | run both |
 | S10-R8 | README Stage 10 section + AI log | README.md, ai-log/etapa-10.md | read |
 | S10-R9 | commit "Stage 10" pushed | link to the commit | commit history |
+
+### Stage 11 checklist
+
+| ID | Requirement | Where (permalink) | How to check |
+| :--- | :--- | :--- | :--- |
+| S11-R1 | passwords hashed with bcrypt (cost 10, `$2b$`), never in plain text or in answers | backend/src/routes/auth.js#L37, backend/src/routes/auth.js#L126, database/schema.sql#L122-L128 | `SELECT LEFT(parola_hash,7) FROM users` |
+| S11-R2 | JWT signed with JWT_SECRET (>= 32 chars), server refuses to start without it; .env.example has JWT_SECRET and JWT_EXPIRES_IN | backend/src/server.js#L16-L21, backend/src/middleware/auth.js#L36-L57, backend/.env.example#L10-L16 | start with a short secret |
+| S11-R3 | register 201 / 409 / 400, login 401 with the same message, GET /auth/me | backend/src/routes/auth.js#L115-L199, backend/src/routes/auth.js#L250-L257 | curl commands above |
+| S11-R4 | requireAuth on every data route: 401 without / with a bad token | backend/src/middleware/auth.js#L104-L117, backend/src/app.js#L39-L45 | `curl /piese` |
+| S11-R5 | every query uses user_id = req.user.id; another user's item is 404 on GET, PATCH, DELETE | backend/src/routes/piese.js#L52-L146, backend/src/routes/playlisturi.js | log in as Bogdan, open /piese/1 |
+| S11-R6 | AuthContext, ProtectedRoute, Login / Register pages, AuthForm.module.css | frontend/src/auth/, frontend/src/pages/LoginPage.jsx, frontend/src/pages/RegisterPage.jsx, frontend/src/App.jsx#L37-L51 | open / without a session |
+| S11-R7 | Layout shows the user and `logout`; login fields have the data-testid; nav keeps `nav` | frontend/src/components/Layout.jsx#L113-L148, frontend/src/pages/LoginPage.jsx#L127-L156 | querySelector in the console |
+| S11-R8 | reload keeps the session; a 401 logs out automatically; token not in localStorage (httpOnly cookie) | frontend/src/auth/AuthContext.jsx#L35-L58, frontend/src/api.js#L30-L64 | reload; delete the cookie and click |
+| S11-R9 | README Stage 11 section + AI log; commit "Stage 11" pushed | README.md, ai-log/etapa-11.md | read; commit history |

@@ -12,6 +12,9 @@
      PATCH  /:id        - modificare parțială         200 / 400 / 404
      DELETE /:id        - ștergere, fără corp         204 / 400 / 404
 
+   Etapa 11: rutele sunt protejate (requireAuth), iar fiecare
+   interogare filtrează după req.user.id, din tokenul verificat.
+
    REGULA ETAPEI: nicio valoare primită de la client nu ajunge în
    textul SQL. Toate valorile trec prin semnul întrebării (?).
    ============================================================ */
@@ -20,8 +23,9 @@ import { Router } from "express";
 import { pool } from "../db.js";
 import { parseId, valideazaPiesa } from "../validation.js";
 
-// Etapa 10: utilizator demo fix. În Etapa 11 este înlocuit cu id-ul din token.
-export const DEMO_USER_ID = 1;
+// Etapa 11: utilizatorul vine din token (req.user, pus de requireAuth în app.js).
+// Fiecare interogare are user_id = req.user.id: piesa altui cont dă 404,
+// exact ca una care nu există (nu aflăm nici măcar că există).
 
 // JOIN cu genuri, ca răspunsul să conțină și numele genului (gen),
 // pe care frontendul îl folosește pentru culori și filtre.
@@ -58,7 +62,7 @@ export function creeazaRouterPiese(sursa, mesaj404) {
       res.status(400).json({ error: "Id invalid" });
       return null;
     }
-    const piesa = await getPiesa(id, DEMO_USER_ID);
+    const piesa = await getPiesa(id, req.user.id);
     if (!piesa) {
       res.status(404).json({ error: mesaj404 });
       return null;
@@ -70,7 +74,7 @@ export function creeazaRouterPiese(sursa, mesaj404) {
   router.get("/", async (req, res) => {
     const [rows] = await pool.query(
       `${SELECT_PIESA} WHERE p.user_id = ? AND p.sursa = ? ORDER BY p.id ASC`,
-      [DEMO_USER_ID, sursa]
+      [req.user.id, sursa]
     );
     res.json(rows.map(mapPiesa));
   });
@@ -92,7 +96,7 @@ export function creeazaRouterPiese(sursa, mesaj404) {
       `INSERT INTO piese (user_id, gen_id, sursa, titlu, redata, format, bpm, durata, liked, cover)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        DEMO_USER_ID,
+        req.user.id,
         date.gen_id,
         sursa,
         date.titlu,
@@ -105,7 +109,7 @@ export function creeazaRouterPiese(sursa, mesaj404) {
       ]
     );
     // Se întoarce piesa citită din baza de date (cu numele genului, prin JOIN)
-    res.status(201).json(await getPiesa(result.insertId, DEMO_USER_ID));
+    res.status(201).json(await getPiesa(result.insertId, req.user.id));
   });
 
   // PATCH /:id (modificare parțială: se schimbă doar câmpurile trimise)
@@ -127,9 +131,9 @@ export function creeazaRouterPiese(sursa, mesaj404) {
     const set = coloane.map((col) => `${col} = ?`).join(", ");
     await pool.query(
       `UPDATE piese SET ${set} WHERE id = ? AND user_id = ? AND sursa = ?`,
-      [...coloane.map((col) => date[col]), piesa.id, DEMO_USER_ID, sursa]
+      [...coloane.map((col) => date[col]), piesa.id, req.user.id, sursa]
     );
-    res.json(await getPiesa(piesa.id, DEMO_USER_ID));
+    res.json(await getPiesa(piesa.id, req.user.id));
   });
 
   // DELETE /:id
@@ -138,7 +142,7 @@ export function creeazaRouterPiese(sursa, mesaj404) {
     if (!piesa) return;
     await pool.query("DELETE FROM piese WHERE id = ? AND user_id = ? AND sursa = ?", [
       piesa.id,
-      DEMO_USER_ID,
+      req.user.id,
       sursa,
     ]);
     res.status(204).end();

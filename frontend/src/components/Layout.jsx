@@ -10,10 +10,16 @@
    rămâne montat cât navighezi, deci muzica nu se oprește când treci
    de la listă la detaliu sau la /despre. Paginile primesc aceeași
    stare prin <Outlet context={app} /> și o citesc cu useOutletContext().
+
+   Etapa 11: antetul arată cine e autentificat și butonul de ieșire
+   (data-testid="logout"); fără sesiune, linkurile LOGIN / REGISTER.
+   useCyberwave(user) încarcă datele doar când există o sesiune, iar
+   vizitatorul primește aplicația în modul doar citire.
    ============================================================ */
 
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import useCyberwave from "../hooks/useCyberwave.js";
+import useAuth from "../auth/useAuth.js";
 import PlayerBar from "./PlayerBar.jsx";
 import JocTunel from "./JocTunel.jsx";
 import styles from "./Layout.module.css";
@@ -62,7 +68,17 @@ function navClass({ isActive }) {
 }
 
 export default function Layout() {
-  const app = useCyberwave();
+  const { user, logout } = useAuth();
+  const navigate = useNavigate();
+  const app = useCyberwave(user);
+  const esteVizitator = user?.rol === "vizitator";
+
+  // Ieșirea din cont: serverul șterge cookie-ul, apoi pagina de login.
+  // Layout-ul se reconstruiește (key din App.jsx), deci muzica se oprește.
+  async function handleLogout() {
+    await logout();
+    navigate("/login", { replace: true });
+  }
   const { piesaCurenta, ruleaza, tema, mesaj, inJoc } = app;
 
   // is-playing e clasă GLOBALĂ (text, nu din modul): după ea pornesc
@@ -101,6 +117,29 @@ export default function Layout() {
           <NavLink to="/despre" className={navClass}>
             ⓘ DESPRE
           </NavLink>
+          {/* Etapa 11: contul curent sau linkurile de autentificare */}
+          {user ? (
+            <>
+              <NavLink to="/cont" className={navClass}>
+                ⚙ CONT
+              </NavLink>
+              <span className={styles.user} data-testid="user-name" title={user.email}>
+                {esteVizitator ? "◌ VIZITATOR // PREVIEW" : `◉ ${user.nume}`}
+              </span>
+              <button type="button" className={styles.logout} onClick={handleLogout} data-testid="logout">
+                {esteVizitator ? "⏻ EXIT PREVIEW" : "⏻ LOGOUT"}
+              </button>
+            </>
+          ) : (
+            <>
+              <NavLink to="/login" className={navClass}>
+                ▷ LOGIN
+              </NavLink>
+              <NavLink to="/register" className={navClass}>
+                ＋ REGISTER
+              </NavLink>
+            </>
+          )}
         </nav>
       </header>
 
@@ -121,7 +160,7 @@ export default function Layout() {
       )}
 
       {/* Jocul: stă PESTE pagină, deci muzica rămâne pornită dedesubt */}
-      {inJoc && (
+      {user && inJoc && (
         <JocTunel
           piesa={piesaCurenta}
           ruleaza={ruleaza}
@@ -130,7 +169,8 @@ export default function Layout() {
         />
       )}
 
-      {/* Bara de jos: aceleași comenzi pe toate paginile */}
+      {/* Bara de jos: aceleași comenzi pe toate paginile (doar cu sesiune) */}
+      {user && (
       <PlayerBar
         {...app.comenziPlayer}
         volum={app.volum}
@@ -140,6 +180,7 @@ export default function Layout() {
         onMut={() => app.setMut((prev) => !prev)}
         onJoc={app.handleJoc}
       />
+      )}
     </div>
   );
 }

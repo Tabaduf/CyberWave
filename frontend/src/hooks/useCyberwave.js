@@ -15,6 +15,9 @@
    stări: se încarcă / a reușit / a eșuat.
    Etapa 7: adăugarea, bifarea, ștergerea, like-urile și playlisturile
    se salvează pe server. Regula: ÎNTÂI serverul, APOI state-ul.
+   Etapa 11: primește utilizatorul din sesiune. Fără sesiune nu cere
+   nimic (rutele API sunt protejate); vizitatorul are modul doar citire:
+   ascultă și răsfoiește, dar nicio modificare nu pleacă spre server.
    ============================================================ */
 
 import { useState, useEffect } from "react";
@@ -46,7 +49,11 @@ function temaInitiala() {
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-export default function useCyberwave() {
+export default function useCyberwave(user = null) {
+  // Etapa 11: rolul vizitator = previzualizare (serverul oricum răspunde 403)
+  const doarCitire = user?.rol === "vizitator";
+  const userId = user?.id ?? null;
+
   /* --- STATE ---
      useState(valoareInițială) întoarce [valoarea, funcțiaDeSchimbare].
      Valoarea nu se modifică niciodată direct (fără push / splice / =):
@@ -54,7 +61,7 @@ export default function useCyberwave() {
   // Etapa 6: listele pornesc goale; se umplu când răspunde API-ul
   const [piese, setPiese] = useState([]);           // coada (lista principală)
   const [sugestii, setSugestii] = useState([]);     // panoul RANDOM
-  const [loading, setLoading] = useState(true);     // se așteaptă răspunsul serverului
+  const [loading, setLoading] = useState(userId !== null); // se așteaptă răspunsul serverului
   const [error, setError] = useState(null);         // mesajul erorii, dacă cererea a eșuat
   const [incercare, setIncercare] = useState(0);    // crește la "RETRY" -> cererea se repetă
   const [tema, setTema] = useState(temaInitiala);   // funcția, fără (): rulează o singură dată
@@ -94,6 +101,8 @@ export default function useCyberwave() {
      "incercare" (butonul RETRY). Promise.all trimite cele 3 cereri
      deodată și așteaptă toate răspunsurile; dacă una eșuează, ajungem în catch. */
   useEffect(() => {
+    // Etapa 11: fără sesiune, cererile ar primi oricum 401
+    if (userId === null) return;
     let ignore = false; // devine true dacă Layout dispare înainte să sosească răspunsul
 
     async function load() {
@@ -127,7 +136,7 @@ export default function useCyberwave() {
     return () => {
       ignore = true;
     };
-  }, [incercare]);
+  }, [incercare, userId]);
 
   // RETRY: înapoi la starea de încărcare, apoi efectul de mai sus cere din nou datele
   function handleReincearca() {
@@ -193,9 +202,19 @@ export default function useCyberwave() {
     setMesaj({ id: Date.now(), text }); // id nou -> animația pornește din nou
   }
 
+  // Etapa 11: în modul vizitator, acțiunile care ar salva ceva se opresc aici,
+  // cu o notificare (în loc de cererea care ar primi 403 de la server)
+  function blocatVizitator() {
+    if (!doarCitire) return false;
+    arataMesaj("PREVIEW MODE: CREATE AN ACCOUNT TO SAVE CHANGES");
+    return true;
+  }
+  const EROARE_VIZITATOR = "Mod vizitator: doar citire. Creează un cont ca să salvezi modificări";
+
   // Adăugarea din formular. Fără try: eroarea ajunge înapoi în PiesaForm,
   // care o afișează lângă câmpuri și păstrează textul scris.
   async function handleAdd(piesaNoua) {
+    if (doarCitire) throw new Error(EROARE_VIZITATOR);
     const creata = await createPiesa(piesaNoua); // serverul întoarce piesa CU id
     setPiese((prev) => [...prev, creata]);
     setCoadaIds((prev) => [...prev, creata.id]);
@@ -207,6 +226,7 @@ export default function useCyberwave() {
 
   // Bifat <-> nebifat: PATCH doar cu câmpul schimbat, apoi piesa întoarsă de server
   async function handleToggleRedata(id) {
+    if (blocatVizitator()) return;
     const piesa = toatePiesele.find((p) => p.id === id);
     const resursa = resursaPiesei(id);
     try {
@@ -225,6 +245,7 @@ export default function useCyberwave() {
   // genului adus prin JOIN) înlocuiește copia din listă. Fără try: eroarea
   // ajunge în formular, care o afișează.
   async function handleEditeazaPiesa(resursa, id, schimbari) {
+    if (doarCitire) throw new Error(EROARE_VIZITATOR);
     const actualizata = await salveazaPiesa(resursa, id, schimbari);
     inlocuiestePiesa(resursa, actualizata);
     arataMesaj(`SAVED: ${actualizata.titlu}`);
@@ -234,6 +255,7 @@ export default function useCyberwave() {
 
   // Ștergere de pe card: erorile apar deasupra listei
   async function handleDelete(id) {
+    if (blocatVizitator()) return;
     try {
       await stergePiesa(id);
     } catch (err) {
@@ -246,6 +268,7 @@ export default function useCyberwave() {
   // Etapa 10: pagina de detaliu trimite și resursa (știe din adresă unde e piesa)
   // și primește eroarea, ca s-o afișeze ea.
   async function stergePiesa(id, resursaCunoscuta = null) {
+    if (doarCitire) throw new Error(EROARE_VIZITATOR);
     const piesa = toatePiesele.find((p) => p.id === id);
     const titlu = piesa?.titlu ?? `#${id}`;
     const resursa = resursaCunoscuta ?? resursaPiesei(id);
@@ -279,7 +302,7 @@ export default function useCyberwave() {
   // Piesa s-a terminat: o marcăm PLAYED (și pe server), fără să o comutăm înapoi
   async function marcheazaRedata(id) {
     const piesa = toatePiesele.find((p) => p.id === id);
-    if (!piesa || piesa.redata) return;
+    if (!piesa || piesa.redata || doarCitire) return; // vizitatorul nu salvează nimic
     const resursa = resursaPiesei(id);
     try {
       const actualizata = resursa ? await salveazaPiesa(resursa, id, { redata: true }) : { ...piesa, redata: true };
@@ -311,6 +334,7 @@ export default function useCyberwave() {
   // Serverul îi dă un id nou, așa că înlocuim id-ul vechi (cel generat local)
   // peste tot unde apărea: liked, disc, ordinea de redare și playlisturi.
   async function handleAdaugaInCoada(piesa) {
+    if (blocatVizitator()) return;
     const idVechi = piesa.id;
     // Etapa 10: genul se trimite ca gen_id (serverul ignoră câmpul text gen)
     const date = { ...piesa, gen_id: genIdDin(piesa), liked: likedIds.includes(idVechi) };
@@ -419,6 +443,7 @@ export default function useCyberwave() {
 
   // ♥: dacă piesa e apreciată o scoatem, altfel o adăugăm (câmpul liked, salvat pe server)
   async function handleLike(piesa) {
+    if (blocatVizitator()) return;
     const eraApreciata = likedIds.includes(piesa.id);
     const resursa = resursaPiesei(piesa.id);
     try {
@@ -443,6 +468,7 @@ export default function useCyberwave() {
 
   // Adaugă piesa în playlist sau o scoate, dacă era deja acolo (PATCH pe playlist)
   async function handleComutaPlaylist(playlistId, piesaId) {
+    if (blocatVizitator()) return;
     const playlist = playlisturi.find((pl) => pl.id === playlistId);
     const exista = playlist.pieseIds.includes(piesaId);
     const pieseIds = exista
@@ -462,7 +488,7 @@ export default function useCyberwave() {
   // Întoarce true / false, ca meniul să știe dacă să se închidă.
   async function handleCreeazaPlaylist(numeBrut, piesa) {
     const nume = numeBrut.trim().toUpperCase().replace(/\s+/g, "_"); // "chill mix" -> "CHILL_MIX"
-    if (nume === "") return false;
+    if (nume === "" || blocatVizitator()) return false;
     if (playlisturi.some((pl) => pl.nume === nume)) {
       arataMesaj(`${nume} ALREADY EXISTS`);
       return false;
@@ -528,7 +554,9 @@ export default function useCyberwave() {
     const playlist = playlisturi.find((pl) => pl.id === playlistId);
     const nou = !playlist.pieseIds.includes(curentId);
 
-    if (nou) {
+    if (nou && blocatVizitator()) {
+      // vizitator: discul revine pe platan, playlistul rămâne neschimbat
+    } else if (nou) {
       try {
         inlocuiestePlaylist(await updatePlaylist(playlistId, { pieseIds: [...playlist.pieseIds, curentId] }));
         arataMesaj(`DROPPED INTO ${playlist.nume}`);
@@ -635,6 +663,7 @@ export default function useCyberwave() {
   /* Tot ce au nevoie Layout-ul și paginile, într-un singur obiect */
   return {
     // date și stări
+    doarCitire, // Etapa 11: vizitator (fără formular, editare, ștergere)
     piese,
     sugestii,
     playlisturi,
