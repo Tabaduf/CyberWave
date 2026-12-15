@@ -11,7 +11,14 @@
 
 import { useEffect, useState } from "react";
 import useAuth from "../auth/useAuth.js";
-import { activeaza2fa, dezactiveaza2fa, fetchAutentificari, setup2fa } from "../api.js";
+import {
+  activeaza2fa,
+  dezactiveaza2fa,
+  fetchAutentificari,
+  fetchTari,
+  setup2fa,
+  updateMe,
+} from "../api.js";
 import styles from "./AuthForm.module.css";
 
 const METODE = { parola: "PAROLĂ", "2fa": "COD 2FA", vizitator: "VIZITATOR", register: "CONT NOU" };
@@ -26,6 +33,23 @@ export default function ContPage() {
   const [eroare, setEroare] = useState(null);
   const [mesaj, setMesaj] = useState(null);
   const [lucreaza, setLucreaza] = useState(false);
+  // TRENDING: țara contului (ascultările noi se numără la ea)
+  const [tari, setTari] = useState([]);
+  const [taraNoua, setTaraNoua] = useState(user.tara?.cod ?? "RO");
+
+  useEffect(() => {
+    fetchTari()
+      .then((r) => setTari(r.tari))
+      .catch(() => {});
+  }, []);
+
+  const salveazaTara = (e) => {
+    e.preventDefault();
+    actiune(async () => {
+      setUser(await updateMe({ tara: taraNoua }));
+      setMesaj("ȚARA A FOST SALVATĂ. ASCULTĂRILE NOI SE NUMĂRĂ ACOLO ÎN TRENDING.");
+    });
+  };
 
   useEffect(() => {
     let ignore = false;
@@ -102,7 +126,32 @@ export default function ContPage() {
           <dd>{esteVizitator ? "VIZITATOR (DOAR CITIRE)" : "UTILIZATOR"}</dd>
           <dt>2FA</dt>
           <dd data-testid="totp-status">{user.totp_activ ? "ACTIV" : "INACTIV"}</dd>
+          <dt>ȚARA</dt>
+          <dd data-testid="account-tara">{user.tara?.nume ?? "—"}</dd>
         </dl>
+
+        {!esteVizitator && (
+          <form className={styles.form} onSubmit={salveazaTara}>
+            <label>
+              ȚARA PENTRU TRENDING
+              <select value={taraNoua} onChange={(e) => setTaraNoua(e.target.value)} data-testid="account-tara-select">
+                {tari.map((t) => (
+                  <option key={t.cod} value={t.cod}>
+                    {t.nume}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="submit"
+              className="btn"
+              disabled={lucreaza || taraNoua === user.tara?.cod}
+              data-testid="account-tara-save"
+            >
+              EXECUTE // SAVE COUNTRY
+            </button>
+          </form>
+        )}
 
         {esteVizitator ? (
           <p className="info">

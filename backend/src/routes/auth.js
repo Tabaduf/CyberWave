@@ -10,6 +10,10 @@
      GET  /auth/me           - cine sunt             200 / 401
      GET  /auth/autentificari        - ultimele intrări în cont   (protejat)
      POST /auth/2fa/setup | activeaza | dezactiveaza - 2FA         (protejat)
+     GET  /auth/tari         - regiunile și țările (public: le cere formularul de register)
+     PATCH /auth/me          - schimbă țara contului (protejat, nu pentru vizitator)
+   TRENDING: fiecare cont are o țară (users.tara_id); ascultările lui
+   reale se numără în clasamentul acelei țări.
 
    Parolele: bcrypt, cost 10 (2^10 runde), hash-uri $2b$. Nu SHA-256
    sau MD5: acelea sunt făcute să fie RAPIDE, deci o parolă se poate
@@ -41,9 +45,10 @@ const MESAJ_LOGIN = "Email sau parolă greșită";
 
 const SELECT_USER = `
   SELECT u.id, u.nume, u.email, u.parola_hash, u.totp_secret, u.totp_activ,
-         u.created_at, r.nume AS rol
+         u.created_at, r.nume AS rol, ta.cod AS tara_cod, ta.nume AS tara_nume
   FROM users u
   JOIN roluri r ON r.id = u.rol_id
+  LEFT JOIN tari ta ON ta.id = u.tara_id
 `;
 
 // Ce vede clientul despre un utilizator: fără hash și fără secretul 2FA
@@ -54,6 +59,7 @@ function userPublic(row) {
     email: row.email,
     rol: row.rol,
     totp_activ: Boolean(row.totp_activ),
+    tara: row.tara_cod ? { cod: row.tara_cod, nume: row.tara_nume } : null,
     created_at: row.created_at,
   };
 }
@@ -123,6 +129,12 @@ router.post("/register", async (req, res) => {
     return res.status(409).json({ error: "Există deja un cont cu acest email" });
   }
 
+  // Țara din formular (cod de 2 litere) trebuie să existe în tabela tari
+  const [tara] = await pool.query("SELECT id FROM tari WHERE cod = ?", [date.tara]);
+  if (tara.length === 0) {
+    return res.status(400).json({ error: "Țara nu există" });
+  }
+
   const hash = await bcrypt.hash(date.parola, COST_BCRYPT);
 
   // Contul și sugestiile de pornire, într-o tranzacție: ori amândouă, ori nimic
@@ -131,8 +143,8 @@ router.post("/register", async (req, res) => {
   try {
     await conn.beginTransaction();
     const [result] = await conn.query(
-      "INSERT INTO users (rol_id, nume, email, parola_hash) VALUES ((SELECT id FROM roluri WHERE nume = 'utilizator'), ?, ?, ?)",
-      [date.nume, date.email, hash]
+      "INSERT INTO users (rol_id, tara_id, nume, email, parola_hash) VALUES ((SELECT id FROM roluri WHERE nume = 'utilizator'), ?, ?, ?, ?)",
+      [tara[0].id, date.nume, date.email, hash]
     );
     userId = result.insertId;
     // Panoul RANDOM al contului nou pornește cu sugestiile din catalogul demo
@@ -254,6 +266,37 @@ router.get("/me", requireAuth, async (req, res) => {
     return res.status(401).json({ error: "Contul nu mai există" });
   }
   res.json(userPublic(row));
+});
+
+/* ---------- GET /auth/tari ----------
+   Public, ca formularul de înregistrare să poată afișa lista; conține
+   doar nume de țări și regiuni, nicio informație despre utilizatori. */
+router.get("/tari", async (req, res) => {
+  const [regiuni] = await pool.query("SELECT id, cod, nume FROM regiuni ORDER BY id");
+  const [tari] = await pool.query(
+    `SELECT t.cod, t.nume, r.cod AS regiune FROM tari t
+     JOIN regiuni r ON r.id = t.regiune_id ORDER BY r.id, t.nume`
+  );
+  res.json({ regiuni, tari });
+});
+
+/* ---------- PATCH /auth/me ----------
+   { tara: "DE" }: schimbă țara contului. Ascultările de până acum rămân
+   la țara în care au fost făcute; cele noi se numără la țara nouă. */
+router.patch("/me", requireAuth, async (req, res) => {
+  if (req.user.rol !== "utilizator") {
+    return res.status(403).json({ error: "Contul de vizitator nu se poate modifica" });
+  }
+  const cod = req.body?.tara;
+  if (typeof cod !== "string" || !/^[A-Z]{2}$/.test(cod)) {
+    return res.status(400).json({ error: "tara trebuie să fie un cod de țară din 2 litere (ex. RO)" });
+  }
+  const [tara] = await pool.query("SELECT id FROM tari WHERE cod = ?", [cod]);
+  if (tara.length === 0) {
+    return res.status(400).json({ error: "Țara nu există" });
+  }
+  await pool.query("UPDATE users SET tara_id = ? WHERE id = ?", [tara[0].id, req.user.id]);
+  res.json(userPublic(await userDupaId(req.user.id)));
 });
 
 /* ---------- GET /auth/autentificari ----------

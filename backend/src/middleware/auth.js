@@ -55,14 +55,19 @@ export function verificaToken(token) {
   return jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
 }
 
+// Etapa 12: Secure (cookie trimis doar prin HTTPS) se pornește explicit, cu
+// COOKIE_SECURE=true, când aplicația e servită prin HTTPS. Nu mai depinde de
+// NODE_ENV: imaginea Docker are NODE_ENV=production, dar rulează pe http://localhost.
+const COOKIE_SECURE = () => process.env.COOKIE_SECURE === "true";
+
 // Cookie-ul de sesiune: httpOnly (inaccesibil din JS), SameSite=Lax (nu
 // pleacă la cereri POST venite de pe alte site-uri: protecție CSRF),
-// Secure doar în producție (pe localhost nu există HTTPS)
+// Secure doar cu COOKIE_SECURE=true (pe localhost nu există HTTPS)
 export function seteazaCookie(res, token) {
   res.cookie(COOKIE_TOKEN, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: COOKIE_SECURE(),
     maxAge: inMilisecunde(EXPIRA()),
     path: "/",
   });
@@ -72,7 +77,7 @@ export function stergeCookie(res) {
   res.clearCookie(COOKIE_TOKEN, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: COOKIE_SECURE(),
     path: "/",
   });
 }

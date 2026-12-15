@@ -36,3 +36,15 @@ export const GENURI = [...GENURI_PRINCIPALE, ...GENURI_EXTRA];
 /* Etapa 10: genul unei piese fără gen (gen_id NULL în baza de date).
    api.js îl pune în locul lui null, ca afișarea să nu se strice. */
 export const FARA_GEN = "unknown";
+
+/* TRENDING: piesele din catalogul public au în aplicație id-ul
+   CATALOG_OFFSET + id-ul din catalog, ca să nu se confunde cu piesele
+   proprii (id-uri mici) sau cu cele generate în FOR_YOU. */
+export const CATALOG_OFFSET = 1_000_000;
+
+/* Perioadele clasamentului, cu eticheta din interfață */
+export const PERIOADE_TRENDING = [
+  { id: "24h", text: "24 ORE" },
+  { id: "7d", text: "7 ZILE" },
+  { id: "tot", text: "TOT TIMPUL" },
+];

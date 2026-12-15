@@ -12,6 +12,7 @@ import sugestiiRouter from "./routes/sugestii.js";
 import playlisturiRouter from "./routes/playlisturi.js";
 import genuriRouter from "./routes/genuri.js";
 import authRouter from "./routes/auth.js";
+import trendingRouter from "./routes/trending.js";
 import { blocheazaVizitator, requireAuth } from "./middleware/auth.js";
 
 const app = express();
@@ -43,6 +44,7 @@ app.use("/piese", protejat, pieseRouter); // coada principală (resource din tw.
 app.use("/sugestii", protejat, sugestiiRouter); // panoul RANDOM
 app.use("/playlisturi", protejat, playlisturiRouter);
 app.use("/genuri", protejat, genuriRouter); // a doua tabelă (categories din tw.json)
+app.use("/trending", protejat, trendingRouter); // clasamentele, catalogul public, ascultările
 
 // Rută necunoscută
 app.use((req, res) => {

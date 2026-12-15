@@ -26,6 +26,8 @@ import DesprePage from "./pages/DesprePage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import RegisterPage from "./pages/RegisterPage.jsx";
 import ContPage from "./pages/ContPage.jsx";
+import TrendingPage from "./pages/TrendingPage.jsx";
+import TrendingDetaliuPage from "./pages/TrendingDetaliuPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 
 // Ruta de detaliu folosește resursa din tw.json: /piese/:id
@@ -45,6 +47,9 @@ export default function App() {
           <Route path="/" element={<PiesePage />} />
           <Route path="/piese/:id" element={<PiesaDetaliuPage />} />
           <Route path="/cont" element={<ContPage />} />
+          {/* TRENDING: clasamentele și detaliul unei piese din catalogul public */}
+          <Route path="/trending" element={<TrendingPage />} />
+          <Route path="/trending/piese/:id" element={<TrendingDetaliuPage />} />
         </Route>
 
         <Route path="*" element={<NotFoundPage />} />

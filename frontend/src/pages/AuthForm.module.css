@@ -35,6 +35,16 @@
   transition: border-color var(--ease), box-shadow var(--ease);
 }
 .form input:focus { outline: none; box-shadow: 0 0 8px var(--border); }
+/* TRENDING: selectul de țară (register, pagina de cont) */
+.form select {
+  margin-top: 5px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--text);
+  font-family: inherit;
+}
+.form select option { background: var(--surface); color: var(--text); }
 .form input[aria-invalid="true"] {
   border-color: var(--danger);
   box-shadow: 0 0 8px var(--danger);

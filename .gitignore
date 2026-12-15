@@ -2,3 +2,5 @@
 .env
 node_modules
 dist
+# Etapa 12: portul bazei publicat doar local, pentru npm run dev
+docker-compose.override.yml

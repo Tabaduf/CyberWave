@@ -128,6 +128,18 @@ export function valideazaPiesa(body, { partial = false } = {}) {
     }
   }
 
+  // Trending: catalog_id leagă o copie din coadă (+ QUEUE) de piesa din
+  // catalogul public, ca ascultările ei să se numere la original.
+  // Doar la adăugare: la PATCH câmpul nu există, deci nu se poate schimba.
+  if (!partial) {
+    const c = body.catalog_id ?? null;
+    if (c !== null && (!Number.isInteger(c) || c <= 0)) {
+      erori.push("catalog_id trebuie să fie un id valid sau null");
+    } else {
+      date.catalog_id = c;
+    }
+  }
+
   return { erori, date };
 }
 
@@ -195,6 +207,14 @@ export function valideazaRegister(body) {
     erori.push(`parola are maximum ${PAROLA_MAX} de caractere`);
   } else {
     date.parola = p;
+  }
+  // Trending: țara contului, cod de 2 litere; lipsă = România.
+  // Dacă există în tabela tari se verifică în rută.
+  const tara = body.tara ?? "RO";
+  if (typeof tara !== "string" || !/^[A-Z]{2}$/.test(tara)) {
+    erori.push("tara trebuie să fie un cod de țară din 2 litere (ex. RO)");
+  } else {
+    date.tara = tara;
   }
   return { erori, date };
 }

@@ -41,6 +41,8 @@ export default function PiesePage() {
      Piesele din RANDOM stau pe server la /sugestii, deci pagina de
      detaliu primește resursa în query string: ?sursa=sugestii. */
   function linkPiesa(piesa) {
+    // TRENDING: o piesă din catalogul public (în LIKED_SONGS) are pagina ei de clasament
+    if (piesa.sursa === "catalog") return `/trending/piese/${piesa.catalogId}`;
     return app.resursaPiesei(piesa.id) === "sugestii"
       ? `/piese/${piesa.id}?sursa=sugestii`
       : `/piese/${piesa.id}`;

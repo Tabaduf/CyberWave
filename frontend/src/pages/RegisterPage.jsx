@@ -6,9 +6,10 @@
    serverul deschide direct sesiunea (201 { token, user }).
    ============================================================ */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import useAuth from "../auth/useAuth.js";
+import { fetchTari } from "../api.js";
 import styles from "./AuthForm.module.css";
 
 const PAROLA_MIN = 6; // aceeași limită ca în backend/src/validation.js
@@ -17,7 +18,14 @@ export default function RegisterPage() {
   const { user, verificare, register } = useAuth();
   const navigate = useNavigate();
 
-  const [date, setDate] = useState({ nume: "", email: "", parola: "", confirmare: "" });
+  const [date, setDate] = useState({ nume: "", email: "", parola: "", confirmare: "", tara: "RO" });
+  // TRENDING: lista țărilor (ascultările tale se numără în clasamentul țării alese)
+  const [tari, setTari] = useState([]);
+  useEffect(() => {
+    fetchTari()
+      .then((r) => setTari(r.tari))
+      .catch(() => {});
+  }, []);
   const [eroare, setEroare] = useState(null);
   const [trimite, setTrimite] = useState(false);
 
@@ -42,7 +50,7 @@ export default function RegisterPage() {
     }
     setTrimite(true);
     try {
-      await register(date.nume.trim(), date.email.trim(), date.parola);
+      await register(date.nume.trim(), date.email.trim(), date.parola, date.tara);
       navigate("/", { replace: true });
     } catch (err) {
       setEroare(err.message); // ex. 409 "Există deja un cont cu acest email"
@@ -97,6 +105,17 @@ export default function RegisterPage() {
               aria-invalid={date.confirmare !== "" && date.confirmare !== date.parola}
               data-testid="register-confirm"
             />
+          </label>
+          <label>
+            ȚARA (PENTRU TRENDING)
+            <select value={date.tara} onChange={schimba("tara")} data-testid="register-tara">
+              {tari.length === 0 && <option value="RO">România</option>}
+              {tari.map((t) => (
+                <option key={t.cod} value={t.cod}>
+                  {t.nume}
+                </option>
+              ))}
+            </select>
           </label>
           {eroare && (
             <p className="error" role="alert" data-testid="register-error">

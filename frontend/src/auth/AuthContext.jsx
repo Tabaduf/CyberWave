@@ -72,8 +72,8 @@ export default function AuthProvider({ children }) {
     return r;
   }
 
-  async function register(nume, email, parola) {
-    const r = await api.register(nume, email, parola);
+  async function register(nume, email, parola, tara) {
+    const r = await api.register(nume, email, parola, tara);
     intra(r.user);
     return r;
   }

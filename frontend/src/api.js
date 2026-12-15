@@ -11,6 +11,7 @@
      /playlisturi  - playlisturile, cu id-urile pieselor lor
      /genuri       - Etapa 10: genurile (a doua tabelă din MariaDB)
      /auth         - Etapa 11: register, login (+2FA), vizitator, logout, me
+     /trending     - clasamentele, catalogul public, ascultările, like-urile
 
    Metodele HTTP (Etapa 7):
      GET    /piese      - citirea listei
@@ -20,7 +21,7 @@
      DELETE /piese/3    - ștergerea
    ============================================================ */
 
-import { FARA_GEN } from "./constants.js";
+import { CATALOG_OFFSET, FARA_GEN } from "./constants.js";
 
 /* Adresa serverului vine din variabila de mediu VITE_API_URL
    (fișierul .env). ?? = "dacă lipsește, folosește valoarea din dreapta". */
@@ -143,8 +144,9 @@ export function login2fa(tokenTemporar, cod) {
   return post("/auth/login/2fa", { tokenTemporar, cod });
 }
 
-export function register(nume, email, parola) {
-  return post("/auth/register", { nume, email, parola });
+// TRENDING: tara = codul țării contului (ex. "RO"), pentru clasamente
+export function register(nume, email, parola, tara) {
+  return post("/auth/register", { nume, email, parola, tara });
 }
 
 // Previzualizare fără cont (rolul vizitator: doar citire)
@@ -176,4 +178,85 @@ export function activeaza2fa(cod) {
 
 export function dezactiveaza2fa(cod) {
   return post("/auth/2fa/dezactiveaza", { cod });
+}
+
+/* Trending: lista țărilor (publică, pentru formularul de register) */
+export function fetchTari() {
+  return request("/auth/tari");
+}
+
+// Schimbarea țării contului: { tara: "DE" }
+export function updateMe(changes) {
+  return request("/auth/me", { method: "PATCH", body: JSON.stringify(changes) });
+}
+
+/* ------------------------------------------------------------
+   TRENDING: catalogul public și clasamentele.
+   O piesă din catalog devine în aplicație o piesă ca oricare alta
+   (titlu "ARTIST - TRACK", gen, bpm, durata), cu:
+     id        = CATALOG_OFFSET + id-ul din catalog (unic în aplicație);
+     catalogId = id-ul din catalog (pentru API);
+     sursa     = "catalog".
+   ------------------------------------------------------------ */
+export function dinCatalog(c) {
+  return {
+    id: CATALOG_OFFSET + c.id,
+    catalogId: c.id,
+    sursa: "catalog",
+    titlu: `${c.artist} - ${c.titlu}`,
+    artist: c.artist,
+    tara_artist: c.tara_artist,
+    gen: c.gen,
+    gen_id: c.gen_id,
+    format: c.format,
+    bpm: c.bpm,
+    durata: c.durata,
+    redata: false,
+    liked: c.liked,
+    likes: c.likes,
+    cover: null,
+  };
+}
+
+// { piese: [...], playlisturi: [{ id, nume, gen, pieseIds (id-uri din aplicație) }] }
+export async function fetchCatalog() {
+  const { piese, playlisturi } = await request("/trending/catalog");
+  return {
+    piese: piese.map(dinCatalog),
+    playlisturi: playlisturi.map((pl) => ({
+      ...pl,
+      pieseIds: pl.pieseIds.map((id) => CATALOG_OFFSET + id),
+    })),
+  };
+}
+
+// Doar filtrele alese ajung în adresă (?tara=RO&perioada=24h)
+function queryDin(filtre) {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(filtre)) if (v) q.set(k, v);
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
+// tip: "piese" | "playlisturi" | "artisti" | "genuri"
+export function fetchTrending(tip, filtre) {
+  return request(`/trending/${tip}${queryDin(filtre)}`);
+}
+
+export function fetchHarta(perioada) {
+  return request(`/trending/harta${queryDin({ perioada })}`);
+}
+
+export function fetchTrendingPiesa(catalogId, perioada) {
+  return request(`/trending/piese/${catalogId}${queryDin({ perioada })}`);
+}
+
+// ♥ / scoate ♥ pe o piesă din catalog -> { id, likes, liked }
+export function likeCatalog(catalogId, liked) {
+  return request(`/trending/piese/${catalogId}/like`, { method: liked ? "POST" : "DELETE" });
+}
+
+// O ascultare reală: { catalog_id, secunde } sau { playlist_id, secunde }
+export function trimiteAscultare(date) {
+  return request("/trending/ascultari", { method: "POST", body: JSON.stringify(date) });
 }

@@ -26,21 +26,28 @@ Sample data used across all stages:
 Details per stage: see the ai-log/ folder.
 
 ## How to run
-Needs Docker Desktop (running) and Node.js.
+Needs only Docker Desktop (running); Node.js is not needed (Stage 12).
 ```
-cp .env.example .env                         # once; then change the passwords
-docker compose up -d                         # MariaDB in Docker, port 3306
-cd backend && cp .env.example .env           # once; same DB_* values as the root .env
-npm install && npm run dev                   # terminal 1, API on port 3001
-cd frontend && npm install && npm run dev    # terminal 2, app on port 5173
+cp .env.example .env          # once; then change the passwords and JWT_SECRET
+docker compose up --build     # MariaDB + API + the built app (nginx)
 ```
-Since Stage 11, `backend/.env` also needs `JWT_SECRET` (at least 32 characters, the server refuses
-to start otherwise) and `JWT_EXPIRES_IN=2h`; see `backend/.env.example`. Demo accounts (password
-`parola123`): `ana@cyberwave.local` and `bogdan@cyberwave.local`; or press "continue as visitor".
+App: http://localhost:8080 · API: http://localhost:3001. Demo accounts (password `parola123`):
+`ana@cyberwave.local` and `bogdan@cyberwave.local`; or press "continue as visitor".
+`docker compose down` stops everything and keeps the data; `docker compose down -v` also deletes the
+database, so `database/schema.sql` runs again on the next start. If port 8080 or 3001 is taken,
+change `FRONTEND_PORT` / `BACKEND_PORT` in `.env`.
 
-Then open http://localhost:5173. `docker compose down -v` + `docker compose up -d` resets the
-database to the test data from `database/schema.sql`. If port 3306 is taken by another
-MariaDB / MySQL, set another `DB_PORT` (e.g. 3307) in **both** `.env` files.
+**Development** (instant reload, needs Node.js): the database stays in Docker, the API and the app
+run with `npm run dev`.
+```
+cp docker-compose.override.example.yml docker-compose.override.yml   # once: publishes the DB port
+docker compose up -d db                      # only the database (DB_PORT from .env, default 3306)
+cd backend && cp .env.example .env           # once; same DB_* values as the root .env, + JWT_SECRET
+npm install && npm run dev                   # terminal 1, API on port 3001
+cd frontend && npm install && npm run dev    # terminal 2, app on http://localhost:5173
+```
+If port 3306 is taken by another MariaDB / MySQL, set another `DB_PORT` (e.g. 3307) in the root
+`.env` and in `backend/.env`. Do not run the `backend` container at the same time (both use 3001).
 
 ## Stage 8: routing and detail page
 Four pages behind React Router, inside one shared `Layout` (header with `NavLink`s, footer,
@@ -271,6 +278,128 @@ then 404, 404, 404 (track 201 is Bogdan's). Passwords in the database:
 docker compose exec db mariadb -u cyberwave -p cyberwave -t -e "SELECT id, email, LEFT(parola_hash, 7) AS hash FROM users"
 ```
 
+## Stage 12: Docker Compose
+The whole app runs with one command: nginx serves the built frontend, Node runs the API, MariaDB
+keeps the data. No Node.js and no extra setup on the computer, only Docker.
+
+    cp .env.example .env
+    docker compose up --build
+
+App: http://localhost:8080 · API: http://localhost:3001
+
+```
+docker-compose.yml                  3 services: db, backend, frontend; volume db_data
+.env.example                        DB_*, JWT_SECRET (>= 32 chars), JWT_EXPIRES_IN, FRONTEND_PORT, BACKEND_PORT
+docker-compose.override.example.yml dev only: publishes the DB port for npm run dev (the copy is gitignored)
+backend/
+  Dockerfile                        node:22-alpine, npm ci --omit=dev, runs as user node
+  .dockerignore                     node_modules, .env, .git
+  src/server.js                     retries the DB connection (10 x 3 s) before listening
+frontend/
+  Dockerfile                        2 steps: Node builds dist/, nginx:1.27-alpine serves it (no Node inside)
+  nginx.conf                        try_files -> index.html (React Router), long cache for /assets/
+  .dockerignore                     node_modules, dist, .env, .git
+```
+
+**How the services talk** (the compose network):
+
+| Who | Calls | Address | Why |
+| :--- | :--- | :--- | :--- |
+| browser (on the computer) | frontend | `http://localhost:8080` | published port `8080:80` |
+| browser (React code) | backend | `http://localhost:3001` | the React code runs in the browser, not in a container, so `VITE_API_URL` is the address seen from the computer, never `http://backend:3001` |
+| backend container | db | `db:3306` | inside the compose network the service name is the address; the DB port is not published at all |
+
+- `VITE_API_URL` is written into the JavaScript files by `npm run build`, so it is a build argument
+  (`args` in compose, `ARG` in the Dockerfile), not a variable given when the container starts.
+- `CORS_ORIGIN` is `http://localhost:${FRONTEND_PORT}`: the page now comes from nginx on 8080, not
+  from Vite on 5173. With `credentials: true` (Stage 11) the browser still sends the httpOnly cookie,
+  because `localhost:8080` and `localhost:3001` are the same site (the port does not count).
+- The cookie's `Secure` flag no longer depends on `NODE_ENV`: the image sets `NODE_ENV=production`
+  but runs on plain `http://localhost`, where a `Secure` cookie could be dropped by the browser.
+  It is turned on only with `COOKIE_SECURE=true`, for an HTTPS deployment.
+- Required secrets use `${VAR:?message}`: with a `.env` from Stage 10 (no `JWT_SECRET`),
+  `docker compose up` stops with `required variable JWT_SECRET is missing a value: seteaza JWT_SECRET in .env`.
+- Start order: `backend` waits for `db` to be **healthy** (the healthcheck from Stage 10), and the
+  server still retries the connection, so a slow first start does not crash it.
+- `try_files $uri $uri/ /index.html`: a refresh on `/piese/1` gets `index.html` and React Router draws
+  the detail page; an unknown address like `/ceva` shows the app's own 404 page, not nginx's.
+- The `.env.example` values start the app as they are (the checker copies the file), but they are
+  public: in `.env` put real passwords and a generated `JWT_SECRET`.
+
+Checked on a copy of only the files that go to GitHub (no `.env`, `node_modules`, `dist`, new
+database volume): `cp .env.example .env`, `docker compose up --build -d` -> the three services up,
+login from the UI and the whole Stage 11 flow work on the nginx app, a reload on `/piese/1` shows
+the detail page, a track added before `docker compose down` + `up -d` is still there. The backend
+image runs as `node`; the frontend image is ~74 MB and has no Node.
+
+| Command | What it does |
+| :--- | :--- |
+| `docker compose up --build` | builds the images and starts everything |
+| `docker compose up -d` | starts in the background, without rebuilding |
+| `docker compose ps` | state of the three services |
+| `docker compose logs -f backend` | follow what the backend writes |
+| `docker compose down` | stops everything, keeps the data |
+| `docker compose down -v` | stops and deletes the database (schema.sql runs again) |
+
+## Extra: TRENDING (suggested by the professor)
+A charts page like Spotify Charts, at `/trending` (link "▲ TRENDING" in the menu): simulated
+listeners from 12 countries in 5 regions play a public catalog, and the real plays of the
+accounts are added on top.
+
+- **4 charts**, as sub-tabs: tracks, public playlists, artists, genres. Filters: region ->
+  country, genre, period (24 hours / 7 days / all time). The filters live in the address
+  (`/trending?tab=artisti&tara=RO&perioada=24h`), so a reload or a shared link shows the same chart.
+- **▲▼ / NEW**: each place is compared with the previous period of the same length.
+- **Bars** in the genre's color, and a **map of the regions** (SVG) on the genres tab: every region
+  and country has the color of its dominant genre; a click sets the filter.
+- **Actions on a track**: ▶ play on the deck, ♥ (also shows in LIKED_SONGS), + QUEUE (a copy in
+  your queue, linked to the original), and a detail page `/trending/piese/:id` with the place in
+  every region, plays per country, the public playlists that contain it and your own plays.
+- **Real plays count**: after 30 s of listening (or the whole track, if shorter), once per 10 minutes
+  for the same track and account; the server checks both. They count for the country of the
+  account, chosen at register and changeable on `/cont`. A copy in the queue counts for the original
+  (`piese.catalog_id`). The visitor can listen, but is not counted (403 on writes, as before).
+
+**Database** (`database/02-trending.sql`, 8 new tables, 14 in all, all linked by foreign keys):
+
+| Table | What it holds |
+| :--- | :--- |
+| `regiuni`, `tari` | 5 regions, 12 countries; each country has a favorite and a second genre and a weight (how many simulated listeners) |
+| `artisti`, `catalog` | 16 invented artists (with a home country), 48 public tracks |
+| `playlisturi_publice`, `playlist_publice_piese` | 8 editorial playlists and their tracks, in order |
+| `ascultari` | every play of a track or a public playlist: country, user (NULL for simulated) and time |
+| `like_catalog` | ♥ on catalog tracks (separate from the `liked` field of your own tracks) |
+
+New columns: `users.tara_id` (-> `tari`) and `piese.catalog_id` (-> `catalog`).
+
+**The simulated listeners** are generated once, in SQL, when the database is created: ~19,700
+track plays and ~2,600 playlist plays over 14 days. The random numbers come from `CRC32` of a
+fixed text, so the data is the same every time. For every country, day and track, the chance of
+being played is `popularity x4 (country's favorite genre) or x2 (second genre) x3 (local artist)
+x EXP(trend x days)`, so charts differ by country (Japan: chiptune, Germany: industrial, Romania:
+darksynth) and some tracks rise or fall. "Last 24 hours" is measured from the newest simulated
+play, not from the clock, so the filters keep working on a database created weeks ago.
+
+**An existing database keeps its data.** `02-trending.sql` only adds: `CREATE TABLE IF NOT EXISTS`,
+`ADD COLUMN IF NOT EXISTS`, `INSERT IGNORE`, and the simulated plays only if there are none. On a new
+volume it runs by itself after `schema.sql`. On a database that already has accounts, run it once
+(no `down -v` needed):
+```
+docker compose exec -T db sh -c 'mariadb -u"$MARIADB_USER" -p"$MARIADB_PASSWORD"' < database/02-trending.sql
+```
+
+**API** (all behind `requireAuth`; `GET /auth/tari` is public, the register form needs it):
+
+| Route | Answer |
+| :--- | :--- |
+| `GET /trending/piese` / `playlisturi` / `artisti` / `genuri` `?regiune=EU&tara=RO&gen=darksynth&perioada=24h&limita=20` | the chart, with place, previous place, change and plays; 400 for an unknown filter |
+| `GET /trending/piese/:id?perioada=7d` | detail of a catalog track; 404 if it does not exist |
+| `GET /trending/harta?perioada=7d` | dominant genre per region and country |
+| `GET /trending/catalog` | the 48 tracks (with my ♥) and the public playlists |
+| `POST /trending/ascultari` `{catalog_id, secunde}` or `{playlist_id, secunde}` | 201 counted; 200 `numarata: false` within 10 minutes; 400 under 30 s; 403 for the visitor |
+| `POST` / `DELETE /trending/piese/:id/like` | ♥ / remove ♥ -> `{liked, likes}` |
+| `PATCH /auth/me` `{tara: "DE"}` | change the account's country |
+
 ## Status
 - [x] Stage 1: static mockup
 - [x] Stage 2: data logic in JavaScript
@@ -284,7 +413,9 @@ moved into the main component; the queue is still printed raw.
 - [x] Stage 9: own backend with Express
 - [x] Stage 10: MariaDB and full CRUD
 - [x] Stage 11: authentication with JWT
-- [ ] Stage 12: Docker Compose
+- [x] Stage 12: Docker Compose
+- [x] Extra: TRENDING charts (suggested by the professor)
+- [ ] Stage 13: final presentation
 
 ## Checklist
 
@@ -350,3 +481,16 @@ moved into the main component; the queue is still printed raw.
 | S11-R7 | Layout shows the user and `logout`; login fields have the data-testid; nav keeps `nav` | frontend/src/components/Layout.jsx#L113-L148, frontend/src/pages/LoginPage.jsx#L127-L156 | querySelector in the console |
 | S11-R8 | reload keeps the session; a 401 logs out automatically; token not in localStorage (httpOnly cookie) | frontend/src/auth/AuthContext.jsx#L35-L58, frontend/src/api.js#L30-L64 | reload; delete the cookie and click |
 | S11-R9 | README Stage 11 section + AI log; commit "Stage 11" pushed | README.md, ai-log/etapa-11.md | read; commit history |
+
+### Stage 12 checklist
+
+| ID | Requirement | Where (permalink) | How to check |
+| :--- | :--- | :--- | :--- |
+| S12-R1 | on a clean clone, compose up --build starts all three services | docker-compose.yml, backend/Dockerfile, frontend/Dockerfile | clone, cp .env.example .env, up |
+| S12-R2 | app opens on 8080 and login works | docker-compose.yml#L43 (CORS_ORIGIN), docker-compose.yml#L62 (VITE_API_URL) | open localhost:8080 |
+| S12-R3 | refresh on a detail page is not a 404 | frontend/nginx.conf#L11 (try_files) | refresh /piese/1 |
+| S12-R4 | data survives compose down + up | docker-compose.yml#L24 (db_data) | down, up, check |
+| S12-R5 | .env.example in the repo, .env not | .env.example, .gitignore | repo file list |
+| S12-R6 | package-lock.json committed for both projects | backend/package-lock.json, frontend/package-lock.json | repo file list |
+| S12-R7 | README Stage 12 section + AI log | README.md, ai-log/etapa-12.md | read |
+| S12-R8 | commit "Stage 12" pushed | link to the commit | commit history |

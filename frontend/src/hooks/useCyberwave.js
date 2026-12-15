@@ -20,7 +20,7 @@
    ascultă și răsfoiește, dar nicio modificare nu pleacă spre server.
    ============================================================ */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import useStatistici from "./useStatistici.js";
 import { profilAscultare, genereazaFeed } from "../recomandari.js";
 import { porneste, opreste, seteazaVolum } from "../audio/sintetizator.js";
@@ -36,10 +36,17 @@ import {
   createPlaylist,
   updatePlaylist,
   fetchGenuri,
+  fetchCatalog,
+  likeCatalog,
+  trimiteAscultare,
 } from "../api.js";
 
 /* Cât avansează timpul simulat la fiecare pas (secunde) */
 const PAS = 0.25;
+
+/* TRENDING: după câte secunde ascultate se trimite o ascultare la server
+   (serverul verifică și el pragul și limita de o dată la 10 minute) */
+const PRAG_ASCULTARE = 30;
 
 /* Cât durează animația de derulare înapoi (milisecunde, la fel ca în CSS) */
 const DURATA_REWIND = 900;
@@ -90,6 +97,16 @@ export default function useCyberwave(user = null) {
   const [playlisturi, setPlaylisturi] = useState([]);
   // Etapa 10: genurile din baza de date ({ id, nume }), pentru formular
   const [genuri, setGenuri] = useState([]);
+  // TRENDING: catalogul public (piese comune tuturor) și playlisturile publice
+  const [catalog, setCatalog] = useState([]);
+  const [playlisturiPublice, setPlaylisturiPublice] = useState([]);
+  // Crește la fiecare ascultare numărată sau ♥ pe catalog: pagina TRENDING
+  // îl urmărește și își cere din nou clasamentul
+  const [versiuneTrending, setVersiuneTrending] = useState(0);
+  // Câte secunde din piesa de pe disc s-au ascultat (fără randare la fiecare pas)
+  const ascultare = useRef({ id: null, secunde: 0, trimisa: false });
+  // Playlistul public pornit din TRENDING (se numără și el o dată)
+  const redarePlaylist = useRef(null);
 
   const [mesaj, setMesaj] = useState(null);         // notificarea de jos (toast)
   const [volum, setVolum] = useState(60);           // 0..100, din slider
@@ -108,19 +125,25 @@ export default function useCyberwave(user = null) {
     async function load() {
       try {
         // Etapa 10: și genurile, în paralel cu celelalte cereri
-        const [pieseApi, sugestiiApi, playlisturiApi, genuriApi] = await Promise.all([
+        const [pieseApi, sugestiiApi, playlisturiApi, genuriApi, catalogApi] = await Promise.all([
           fetchPiese(),
           fetchSugestii(),
           fetchPlaylisturi(),
           fetchGenuri(),
+          fetchCatalog(), // TRENDING: catalogul public, cu ♥ al contului
         ]);
         if (ignore) return;
         setPiese(pieseApi);
         setSugestii(sugestiiApi);
         setPlaylisturi(playlisturiApi);
         setGenuri(genuriApi);
+        setCatalog(catalogApi.piese);
+        setPlaylisturiPublice(catalogApi.playlisturi);
         // liked din date -> lista de id-uri apreciate
-        setLikedIds([...pieseApi, ...sugestiiApi].filter((p) => p.liked).map((p) => p.id));
+        // (și piesele din catalog apreciate: apar în LIKED_SONGS)
+        setLikedIds(
+          [...pieseApi, ...sugestiiApi, ...catalogApi.piese].filter((p) => p.liked).map((p) => p.id)
+        );
         // Prima piesă din coadă ajunge pe disc (dacă există)
         setCoadaIds(pieseApi.map((p) => p.id));
         setCurentId(pieseApi.length > 0 ? pieseApi[0].id : null);
@@ -148,7 +171,7 @@ export default function useCyberwave(user = null) {
   /* --- VALORI DERIVATE ---
      Se recalculează din state la fiecare randare, deci nu pot rămâne
      în urma datelor. Contorul NU stă într-un useState separat. */
-  const toatePiesele = [...piese, ...sugestii, ...pieseGenerate];
+  const toatePiesele = [...piese, ...sugestii, ...pieseGenerate, ...catalog];
 
   // Profilul muzical, recalculat din statistici și like-uri la fiecare randare
   const profil = profilAscultare(stats.statistici, toatePiesele, likedIds);
@@ -228,6 +251,10 @@ export default function useCyberwave(user = null) {
   async function handleToggleRedata(id) {
     if (blocatVizitator()) return;
     const piesa = toatePiesele.find((p) => p.id === id);
+    if (piesa?.sursa === "catalog") {
+      arataMesaj("CATALOG TRACK: + QUEUE IT TO MARK IT");
+      return;
+    }
     const resursa = resursaPiesei(id);
     try {
       const actualizata = resursa
@@ -256,6 +283,11 @@ export default function useCyberwave(user = null) {
   // Ștergere de pe card: erorile apar deasupra listei
   async function handleDelete(id) {
     if (blocatVizitator()) return;
+    // O piesă din catalog nu e a ta: din LIKED_SONGS se scoate cu ♥
+    if (toatePiesele.find((p) => p.id === id)?.sursa === "catalog") {
+      arataMesaj("CATALOG TRACK: PRESS ♥ TO REMOVE IT FROM LIKED");
+      return;
+    }
     try {
       await stergePiesa(id);
     } catch (err) {
@@ -384,7 +416,10 @@ export default function useCyberwave(user = null) {
 
   // Alege o piesă dintr-o listă: o pune pe disc și o pornește.
   // Ordinea listei devine ordinea pentru butoanele înainte / înapoi.
-  function handleAlegePiesa(piesa, lista) {
+  // TRENDING: playlistPublicId = playlistul public din care pornește redarea
+  // (doar din pagina TRENDING); orice altă alegere îl uită.
+  function handleAlegePiesa(piesa, lista, playlistPublicId = null) {
+    redarePlaylist.current = playlistPublicId ? { id: playlistPublicId, numarat: false } : null;
     setCoadaIds(lista.map((p) => p.id));
     setCurentId(piesa.id);
     setTimp(0);
@@ -398,8 +433,91 @@ export default function useCyberwave(user = null) {
       arataMesaj(`${playlist.nume} IS EMPTY`);
       return;
     }
-    const lista = playlist.pieseIds.map((id) => toatePiesele.find((p) => p.id === id));
+    // filter(Boolean): o piesă generată în FOR_YOU poate să nu mai existe după reîncărcare
+    const lista = playlist.pieseIds.map((id) => toatePiesele.find((p) => p.id === id)).filter(Boolean);
+    if (lista.length === 0) {
+      arataMesaj(`${playlist.nume}: NO PLAYABLE TRACKS`);
+      return;
+    }
     handleAlegePiesa(lista[0], lista);
+  }
+
+  /* --- TRENDING --- */
+
+  // ▶ pe un playlist public: piesele lui din catalog, în ordine
+  function handleRedaPlaylistPublic(playlist) {
+    const lista = playlist.pieseIds.map((id) => catalog.find((p) => p.id === id)).filter(Boolean);
+    if (lista.length === 0) return;
+    handleAlegePiesa(lista[0], lista, playlist.id);
+    stats.logheaza("PLAYLIST", `▶ ${playlist.nume} (PUBLIC)`);
+  }
+
+  // + QUEUE din catalog: o copie în coada ta, legată de original prin catalog_id,
+  // ca ascultările ei să urce piesa în clasament
+  async function handleCopiazaInCoada(piesa) {
+    if (blocatVizitator()) return;
+    if (piese.some((p) => p.catalog_id === piesa.catalogId)) {
+      arataMesaj(`ALREADY IN QUEUE: ${piesa.titlu}`);
+      return;
+    }
+    try {
+      const creata = await createPiesa({
+        titlu: piesa.titlu,
+        format: piesa.format,
+        gen_id: piesa.gen_id,
+        bpm: piesa.bpm,
+        durata: piesa.durata,
+        catalog_id: piesa.catalogId,
+      });
+      setPiese((prev) => [...prev, creata]);
+      setCoadaIds((prev) => [...prev, creata.id]);
+      if (curentId === null) setCurentId(creata.id);
+      arataMesaj(`ADDED TO QUEUE: ${creata.titlu}`);
+      stats.logheaza("QUEUE", `+ ${creata.titlu} (TRENDING)`);
+    } catch (err) {
+      eroareSalvare(err);
+    }
+  }
+
+  // Id-ul din catalog al unei piese: piesa din catalog sau copia ei din coadă
+  function catalogIdDin(piesa) {
+    if (piesa.sursa === "catalog") return piesa.catalogId;
+    return piesa.catalog_id ?? null;
+  }
+
+  // Pasul ceasului: numără secundele ascultate din piesa de pe disc; la 30 s
+  // (sau aproape de final, la piesele scurte) trimite O SINGURĂ ascultare.
+  // Vizitatorul ascultă, dar nu trimite nimic (nu contează în clasament).
+  function numaraAscultarea(piesa) {
+    if (ascultare.current.id !== piesa.id) {
+      ascultare.current = { id: piesa.id, secunde: 0, trimisa: false };
+    }
+    const a = ascultare.current;
+    a.secunde += PAS;
+    if (a.trimisa || a.secunde < Math.min(PRAG_ASCULTARE, piesa.durata - 0.5)) return;
+    a.trimisa = true;
+
+    const catalogId = catalogIdDin(piesa);
+    if (doarCitire || !catalogId) return;
+    const secunde = Math.round(a.secunde);
+    const tara = user?.tara?.cod ?? "";
+    trimiteAscultare({ catalog_id: catalogId, secunde })
+      .then((r) => {
+        if (!r.numarata) return;
+        setVersiuneTrending((v) => v + 1);
+        arataMesaj(`▲ PLAY COUNTED: ${piesa.titlu} [${tara}]`);
+        stats.logheaza("TREND", `+1 ${piesa.titlu} [${tara}]`);
+      })
+      .catch(() => {}); // clasamentul nu trebuie să oprească muzica
+
+    // Prima ascultare numărată dintr-un playlist public numără și playlistul
+    const pl = redarePlaylist.current;
+    if (pl && !pl.numarat) {
+      pl.numarat = true;
+      trimiteAscultare({ playlist_id: pl.id, secunde })
+        .then((r) => r.numarata && setVersiuneTrending((v) => v + 1))
+        .catch(() => {});
+    }
   }
 
   // Trece la piesa următoare (+1) sau anterioară (-1).
@@ -445,6 +563,26 @@ export default function useCyberwave(user = null) {
   async function handleLike(piesa) {
     if (blocatVizitator()) return;
     const eraApreciata = likedIds.includes(piesa.id);
+
+    // TRENDING: ♥ pe catalog se salvează în like_catalog, nu în piesele tale
+    if (piesa.sursa === "catalog") {
+      try {
+        const r = await likeCatalog(piesa.catalogId, !eraApreciata);
+        setCatalog((prev) =>
+          prev.map((p) => (p.id === piesa.id ? { ...p, liked: r.liked, likes: r.likes } : p))
+        );
+        setLikedIds((prev) =>
+          r.liked ? [...prev.filter((id) => id !== piesa.id), piesa.id] : prev.filter((id) => id !== piesa.id)
+        );
+        setVersiuneTrending((v) => v + 1);
+        arataMesaj(r.liked ? "♥ ADDED TO LIKED_SONGS" : "♡ REMOVED FROM LIKED_SONGS");
+        stats.logheaza(r.liked ? "LIKE" : "UNLIKE", piesa.titlu);
+      } catch (err) {
+        eroareSalvare(err);
+      }
+      return;
+    }
+
     const resursa = resursaPiesei(piesa.id);
     try {
       if (resursa) {
@@ -591,6 +729,7 @@ export default function useCyberwave(user = null) {
 
     const pas = setTimeout(() => {
       stats.adaugaAscultare(piesaCurenta, PAS); // statistici: încă 0.25 s ascultate
+      numaraAscultarea(piesaCurenta); // TRENDING: ascultarea reală, după 30 s
       if (timp + PAS >= piesaCurenta.durata) {
         stats.logheaza("END", piesaCurenta.titlu);
         marcheazaRedata(piesaCurenta.id);
@@ -668,6 +807,9 @@ export default function useCyberwave(user = null) {
     sugestii,
     playlisturi,
     genuri,
+    catalog, // TRENDING
+    playlisturiPublice,
+    versiuneTrending,
     pieseGenerate,
     toatePiesele,
     pieseApreciate,
@@ -714,6 +856,8 @@ export default function useCyberwave(user = null) {
     handleCreeazaPlaylist,
     handleRegenereaza,
     handleAdaugaInCoada,
+    handleCopiazaInCoada,
+    handleRedaPlaylistPublic,
     handleScratchStart,
     handleScratch,
     handleScratchEnd,

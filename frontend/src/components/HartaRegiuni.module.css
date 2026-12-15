@@ -1,0 +1,88 @@
+/* Harta regiunilor din TRENDING: culorile vin din data-gen (paleta genului, index.css) */
+.harta {
+  margin: 0 0 16px;
+  border: 1px solid var(--muted);
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+}
+.harta svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.grila {
+  stroke: var(--muted);
+  stroke-width: 0.5;
+  stroke-dasharray: 2 6;
+  opacity: 0.5;
+}
+
+.gol {
+  fill: none;
+  stroke: var(--muted);
+  stroke-dasharray: 4 4;
+  opacity: 0.5;
+}
+
+.regiune {
+  cursor: pointer;
+}
+.regiune polygon {
+  fill: color-mix(in srgb, var(--border) 30%, transparent);
+  stroke: var(--border);
+  stroke-width: 2;
+  transition: fill var(--ease);
+}
+.regiune:hover polygon,
+.regiune.activa polygon {
+  fill: color-mix(in srgb, var(--border) 55%, transparent);
+}
+.regiune.activa polygon {
+  stroke-width: 4;
+  filter: drop-shadow(0 0 6px var(--border));
+}
+
+.eticheta,
+.gen,
+.cod {
+  font-family: inherit;
+  pointer-events: none;
+}
+.eticheta {
+  fill: var(--text);
+  font-size: 15px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  text-anchor: middle;
+}
+.gen {
+  fill: var(--accent-hover);
+  font-size: 13px;
+  text-anchor: middle;
+}
+
+.tara {
+  cursor: pointer;
+}
+.tara circle {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 2;
+}
+.tara:hover circle,
+.tara.activa circle {
+  fill: var(--accent-hover);
+  filter: drop-shadow(0 0 5px var(--accent-hover));
+}
+.cod {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.legenda {
+  padding: 6px 10px;
+  border-top: 1px dashed var(--muted);
+  font-size: 0.72rem;
+  opacity: 0.8;
+}

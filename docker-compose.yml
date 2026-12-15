@@ -1,7 +1,11 @@
-# Baza de date CyberWave, pentru dezvoltare (Etapa 10).
-# Pornire:  docker compose up -d
-# Oprire:   docker compose down
-# Resetare: docker compose down -v (șterge datele și rulează din nou schema.sql)
+# CyberWave: toată aplicația (Etapa 12)
+# Pornește tot: docker compose up --build   -> app pe http://localhost:8080, API pe :3001
+# Oprește:      docker compose down          (datele rămân în volumul db_data)
+# Resetează:    docker compose down -v       (șterge baza; schema.sql rulează din nou)
+#
+# Rețeaua compose: serviciile se văd între ele după NUME (backend -> db:3306).
+# Browserul rulează pe calculator, în afara rețelei, deci vede doar porturile
+# publicate: localhost:8080 (frontend) și localhost:3001 (API).
 services:
   db:
     image: mariadb:11.4
@@ -12,19 +16,56 @@ services:
       MARIADB_DATABASE: ${DB_NAME:-cyberwave}
       MARIADB_USER: ${DB_USER:-cyberwave}
       MARIADB_PASSWORD: ${DB_PASSWORD:?seteaza DB_PASSWORD in .env}
-    ports:
-      - "${DB_PORT:-3306}:3306"
+    # Fără ports: baza e folosită doar din rețeaua internă (de backend).
+    # Pentru npm run dev sau un client SQL de pe calculator, vezi
+    # docker-compose.override.example.yml.
     volumes:
       # datele rămân aici între reporniri
       - db_data:/var/lib/mysql
       # rulează o singură dată, la prima pornire, cât timp volumul e gol
+      # (în ordinea numelor: întâi schema, apoi catalogul și ascultările pentru TRENDING)
       - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./database/02-trending.sql:/docker-entrypoint-initdb.d/02-trending.sql:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 20s
+
+  backend:
+    build: ./backend
+    container_name: cyberwave-backend
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      # originea paginii servite de nginx (portul publicat al frontendului)
+      CORS_ORIGIN: http://localhost:${FRONTEND_PORT:-8080}
+      DB_HOST: db # numele serviciului ține loc de adresă în rețeaua compose
+      DB_PORT: 3306
+      DB_USER: ${DB_USER:-cyberwave}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME:-cyberwave}
+      JWT_SECRET: ${JWT_SECRET:?seteaza JWT_SECRET in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-2h}
+    ports:
+      - "${BACKEND_PORT:-3001}:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # browserul face cererile, deci e adresa văzută de pe calculator
+        VITE_API_URL: http://localhost:${BACKEND_PORT:-3001}
+    container_name: cyberwave-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      - backend
 
 volumes:
   db_data:

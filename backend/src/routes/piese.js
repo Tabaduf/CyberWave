@@ -32,7 +32,7 @@ import { parseId, valideazaPiesa } from "../validation.js";
 // LEFT JOIN păstrează și piesele fără gen (gen_id NULL -> gen NULL).
 const SELECT_PIESA = `
   SELECT p.id, p.titlu, p.redata, p.format, p.gen_id, g.nume AS gen,
-         p.bpm, p.durata, p.liked, p.cover, p.created_at
+         p.bpm, p.durata, p.liked, p.cover, p.catalog_id, p.created_at
   FROM piese p
   LEFT JOIN genuri g ON g.id = p.gen_id
 `;
@@ -91,13 +91,20 @@ export function creeazaRouterPiese(sursa, mesaj404) {
     if (erori.length > 0) {
       return res.status(400).json({ error: erori.join("; ") });
     }
+    // Trending: copia unei piese din catalog trebuie să trimită spre o piesă
+    // care există (altfel cheia străină ar da un mesaj despre gen)
+    if (date.catalog_id !== null) {
+      const [c] = await pool.query("SELECT id FROM catalog WHERE id = ?", [date.catalog_id]);
+      if (c.length === 0) return res.status(400).json({ error: "Piesa din catalog nu există" });
+    }
     // Semnele de întrebare țin datele în afara textului SQL: fără SQL injection
     const [result] = await pool.query(
-      `INSERT INTO piese (user_id, gen_id, sursa, titlu, redata, format, bpm, durata, liked, cover)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO piese (user_id, gen_id, catalog_id, sursa, titlu, redata, format, bpm, durata, liked, cover)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         req.user.id,
         date.gen_id,
+        date.catalog_id,
         sursa,
         date.titlu,
         date.redata,

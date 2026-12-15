@@ -120,6 +120,9 @@ export default function Layout() {
           {/* Etapa 11: contul curent sau linkurile de autentificare */}
           {user ? (
             <>
+              <NavLink to="/trending" className={navClass} data-testid="nav-trending">
+                ▲ TRENDING
+              </NavLink>
               <NavLink to="/cont" className={navClass}>
                 ⚙ CONT
               </NavLink>

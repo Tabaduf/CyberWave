@@ -16,6 +16,19 @@ CREATE DATABASE IF NOT EXISTS cyberwave
   COLLATE utf8mb4_unicode_ci;
 USE cyberwave;
 
+-- Tabelele din 02-trending.sql trimit spre users / piese / genuri,
+-- deci se șterg primele (contează doar la o rulare manuală a fișierului)
+DROP TABLE IF EXISTS like_catalog;
+DROP TABLE IF EXISTS ascultari;
+DROP TABLE IF EXISTS playlist_publice_piese;
+DROP TABLE IF EXISTS playlisturi_publice;
+ALTER TABLE IF EXISTS piese DROP FOREIGN KEY IF EXISTS fk_piese_catalog;
+ALTER TABLE IF EXISTS users DROP FOREIGN KEY IF EXISTS fk_users_tara;
+DROP TABLE IF EXISTS catalog;
+DROP TABLE IF EXISTS artisti;
+DROP TABLE IF EXISTS tari;
+DROP TABLE IF EXISTS regiuni;
+
 DROP TABLE IF EXISTS autentificari;
 DROP TABLE IF EXISTS playlisturi;
 DROP TABLE IF EXISTS piese;

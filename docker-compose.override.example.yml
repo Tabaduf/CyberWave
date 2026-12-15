@@ -1,0 +1,15 @@
+# Doar pentru DEZVOLTARE (npm run dev în backend/ și frontend/).
+# În docker-compose.yml baza nu publică niciun port: e folosită doar de backend,
+# din rețeaua internă. Ca backendul pornit cu npm run dev (sau un client SQL)
+# să ajungă la ea de pe calculator, portul trebuie publicat:
+#
+#   cp docker-compose.override.example.yml docker-compose.override.yml
+#   docker compose up -d db
+#
+# docker compose citește automat docker-compose.override.yml, dacă există.
+# Fișierul e în .gitignore, deci o clonă curată (și verificarea automată)
+# pornește fără el, exact ca în ghid.
+services:
+  db:
+    ports:
+      - "${DB_PORT:-3306}:3306"
